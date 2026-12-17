@@ -227,6 +227,7 @@
   var GROUPS = [
     { id: 'cash', name: '현금', icon: '💵', liability: false },
     { id: 'bank', name: '은행', icon: '🏦', liability: false },
+    { id: 'saving', name: '저축·적금', icon: '🐷', liability: false },
     { id: 'card', name: '카드', icon: '💳', liability: true },
     { id: 'invest', name: '증권·투자', icon: '📈', liability: false },
     { id: 'loan', name: '대출', icon: '🧾', liability: true },
@@ -348,7 +349,7 @@
   function loadDB() {
     var s = nativeCall('loadData') || '';
     if (!s) { DB = defaultDB(); DB.settings.catSimple = true; save(true); return; }
-    try { DB = migrate(JSON.parse(s)); ensureSimpleCats(); return; } catch (e) { /* 아래에서 처리 */ }
+    try { DB = migrate(JSON.parse(s)); ensureSimpleCats(); ensurePayDay(); return; } catch (e) { /* 아래에서 처리 */ }
     var b = nativeCall('loadBackupData') || '';
     try {
       DB = migrate(JSON.parse(b));
@@ -400,6 +401,19 @@
     normalizeOrders(DB.categories.filter(function (c) { return c.kind === 'expense' && !c.parentId; }));
     DB.settings.catSimple = true;
     return moved;
+  }
+  /** 월 시작일을 바꿔 썼다면: 달력은 1일부터, 생활비·예산은 그 날(월급날) 기준으로 옮겨요 */
+  function ensurePayDay() {
+    var S = DB.settings;
+    if (S.payDay != null) return;
+    var msd = parseInt(S.monthStartDay, 10) || 1;
+    S.payDay = msd > 1 ? msd : 0;
+    if (msd > 1) {
+      S.payWeekend = S.weekendAdjust && S.weekendAdjust !== 'none' ? S.weekendAdjust : 'before';
+      S.monthStartDay = 1; S.weekendAdjust = 'none'; S.monthLabel = 'start';
+      setTimeout(function () { toast('달력은 1일부터, 생활비·예산은 월급날(' + S.payDay + '일) 기준으로 바꿨어요'); }, 1200);
+    }
+    save(true);
   }
   /** 예전 데이터면 한 번만 새 분류로 정리해요 */
   function ensureSimpleCats() {
@@ -542,7 +556,7 @@
     return (b.created || 0) - (a.created || 0);
   }
 
-  // ================= 예산 =================
+  // ================= 예산 계산 =================
   function budgetTotal(key) {
     var b = DB.budgets.total, v = b.months[key];
     return (v != null && v !== '') ? Number(v) || 0 : Number(b.base) || 0;
@@ -759,6 +773,7 @@
       categoryId: f.type === 'transfer' ? '' : (f.categoryId || ''), memo: f.memo || '',
       source: item.source, srcHash: item.p.hash, created: Date.now()
     });
+    if (item.fixedId) DB.transactions[DB.transactions.length - 1].fixedId = item.fixedId;
     if (f.cur && f.cur !== 'KRW' && f.famt) {
       var last = DB.transactions[DB.transactions.length - 1];
       last.cur = f.cur; last.famt = Math.abs(f.famt); last.rate = Math.round(amt / Math.abs(f.famt) * 10000) / 10000;
@@ -1027,6 +1042,7 @@
         '<li>직접 쓸 때는 아래 칸에 <b>커피 4,000원</b>처럼 적고 ＋를 눌러요</li></ol>' +
         '<button class="link" data-act="welcomeDone">이 안내 닫기</button></div>';
     }
+    if (mode === 'daily') h += livingLineHtml();
     if (mode === 'daily') h += dailyHtml(txs);
     else if (mode === 'cal') h += calendarHtml(P, txs);
     else if (mode === 'month') h += monthlyHtml(Y);
@@ -1088,7 +1104,8 @@
     var tot = sumOf(txs);
     // 이번 달 합계
     var h = '<div class="cal-sum"><div><span>' + (t0 >= P.start && t0 <= P.end ? '이번 달 합계' : P.m + '월 합계') + '</span><b>' + won(tot.inc - tot.exp) + '</b></div>' +
-      '<div class="cal-sum-r"><span class="inc">' + won(tot.inc) + '</span><span class="exp">' + won(tot.exp) + '</span></div></div>';
+      '<div class="cal-sum-r"><span class="inc">' + won(tot.inc) + '</span><span class="exp">' + won(tot.exp) + '</span></div></div>' +
+      (DB.settings.livingGoal > 0 ? '<div class="cal-living">' + livingLineHtml() + '</div>' : '');
     // 달력 (첫 요일: 월요일 기본, 더보기에서 일요일로 바꿀 수 있어요)
     var w0 = DB.settings.weekStart === 'sun' ? 0 : 1;
     var names = [];
@@ -1177,21 +1194,51 @@
       else if (t.type === 'transfer' && (g === 'cash' || g === 'bank')) trOut += t.amount;
     });
     var Pp = viewPeriod(viewOffset - 1), prevExp = sumOf(txInRange(Pp.start, Pp.end)).exp;
+    var capExp = exp;
+    // 생활비·예산은 월급 주기로 다시 계산해요
+    var B = lifePeriod();
+    exp = 0; groups = {};
+    txInRange(B.start, B.end).forEach(function (t) {
+      if (t.type !== 'expense') return;
+      exp += t.amount;
+      var top = catTop(t.categoryId), id = top ? top.id : '_none';
+      groups[id] = (groups[id] || 0) + t.amount;
+    });
+    var L = livingStats(B), left = daysLeftIn(B);
+    var h = '<section class="sec"><div class="sec-h"><b>🧺 생활비</b><button class="mini" data-act="livingEdit">' + (L.goal ? '설정 ›' : '목표 정하기 ›') + '</button></div>' +
+      '<p class="muted small-p">' + md(B.start) + ' ~ ' + md(B.end) + (B.pay ? ' · 월급날(' + DB.settings.payDay + '일) 기준' : '') + '</p>';
+    if (L.goal > 0) {
+      var lp = Math.round(L.used / L.goal * 100);
+      h += '<div class="budget"><div class="b-t"><span>생활비 ' + won(L.used) + ' / ' + won(L.goal) + '</span><b class="' + (L.remain < 0 ? 'exp' : '') + '">' +
+        (L.remain < 0 ? won(-L.remain) + ' 넘음' : won(L.remain) + ' 남음') + '</b></div>' +
+        '<div class="bar big' + (lp > 100 ? ' over' : lp > 85 ? ' warn' : '') + '"><i style="width:' + Math.min(100, lp) + '%"></i></div>' +
+        (left ? '<small class="muted">남은 ' + left + '일' + (L.remain > 0 ? ' · 하루 ' + won(Math.floor(L.remain / left)) + '원 쓸 수 있어요' : '') + '</small>' : '') + '</div>';
+    } else {
+      h += '<p class="muted">한 달 생활비 목표를 정하면, 주거·고정 지출·저축은 빼고 쓸 수 있는 돈이 얼마 남았는지 보여 줘요.</p>';
+    }
+    var exNames = livingExcludeIds().map(function (id) { var c = catById(id); return c ? c.name : ''; }).filter(Boolean);
+    var outs = [];
+    if (L.outCat) outs.push(esc(exNames.join('·') || '뺀 분류') + ' ' + won(L.outCat));
+    if (L.outFixed) outs.push('고정 지출 ' + won(L.outFixed));
+    if (L.saved) outs.push('저축 ' + won(L.saved));
+    if (outs.length) h += '<p class="muted small-p">생활비에서 뺀 것: ' + outs.join(' · ') + '</p>';
+    h += '</section>';
     // 예산
-    var bt = budgetTotal(P.key);
-    var h = '<section class="sec"><div class="sec-h"><b>💰 예산</b><button class="mini" data-act="budgetEdit">예산설정 ›</button></div>';
+    var bt = budgetTotal(B.key);
+    h += '<section class="sec"><div class="sec-h"><b>💰 예산</b><button class="mini" data-act="budgetEdit">예산설정 ›</button></div>' +
+      (B.pay ? '<p class="muted small-p">' + md(B.start) + ' ~ ' + md(B.end) + ' · 월급날 기준</p>' : '');
     if (bt > 0) {
       var pctT = Math.round(exp / bt * 100);
       h += '<div class="budget"><div class="b-t"><span>전체 ' + won(exp) + ' / ' + won(bt) + '</span><b class="' + (exp > bt ? 'exp' : '') + '">' +
         (exp > bt ? won(exp - bt) + ' 초과' : won(bt - exp) + ' 남음') + '</b></div>' +
-        '<div class="bar big' + (pctT > 100 ? ' over' : pctT > 85 ? ' warn' : '') + '"><i style="width:' + Math.min(100, pctT) + '%"></i></div>' + daysLeftHint(P, bt - exp) + '</div>';
+        '<div class="bar big' + (pctT > 100 ? ' over' : pctT > 85 ? ' warn' : '') + '"><i style="width:' + Math.min(100, pctT) + '%"></i></div>' + daysLeftHint(B, bt - exp) + '</div>';
     } else {
       h += '<p class="muted">아직 예산이 없어요. <b>예산설정</b>에서 한 달 예산을 정해 보세요.</p>';
     }
     var fxT = fixedMonthTotal();
     if (fxT > 0 && bt > 0) h += '<p class="muted small-p">그중 고정 지출 ' + won(fxT) + '원 (예산의 ' + Math.round(fxT / bt * 100) + '%)</p>';
     topCats('expense').forEach(function (c) {
-      var b = budgetCat(c.id, P.key);
+      var b = budgetCat(c.id, B.key);
       if (!(b > 0)) return;
       var used = groups[c.id] || 0, p = Math.round(used / b * 100);
       h += '<div class="budget"><div class="b-t"><span>' + (c.icon || '') + ' ' + esc(c.name) + ' ' + won(used) + ' / ' + won(b) + '</span><b class="' + (used > b ? 'exp' : '') + '">' +
@@ -1199,7 +1246,7 @@
     });
     h += '</section>';
     // 고정 지출
-    var fl = DB.fixed.filter(function (f) { return f.active; }).sort(function (a, b) { return (a.day || 99) - (b.day || 99); });
+    var fl = DB.fixed.filter(function (f) { return f.active && f.type !== 'income'; }).sort(function (a, b) { return (a.day || 99) - (b.day || 99); });
     h += '<section class="sec"><div class="sec-h"><b>📌 고정 지출</b><button class="mini" data-act="openFixed">' + (fl.length ? '관리 ›' : '추가하기 ›') + '</button></div>';
     if (!fl.length) h += '<p class="muted">월세·관리비·통신비·구독료처럼 매달 나가는 돈을 넣어 두면, 결제일에 내역으로 올려 줘요.</p>';
     else {
@@ -1207,15 +1254,16 @@
       h += fl.slice(0, 8).map(function (f) {
         var done = fixedDoneThisMonth(f), dd = f.day ? Math.min(f.day, daysInMonth(now.getFullYear(), now.getMonth() + 1)) : 0;
         var st = done ? '<b class="ok">✓</b>' : !dd ? '' : dd === nowD ? '<b class="exp">오늘</b>' : dd > nowD ? '<span class="muted">' + (dd - nowD) + '일 뒤</span>' : '<span class="muted">확인 필요</span>';
-        return '<div class="crow"><span>' + (f.day ? (f.day >= 31 ? '말일' : f.day + '일') : '-') + ' · ' + esc(f.name) + '</span><span>' + won(f.amount) + ' ' + st + '</span></div>';
+        return '<div class="crow"><span>' + (f.day ? (f.day >= 31 ? '말일' : f.day + '일') : '-') + ' · ' + esc(f.name) + (f.type === 'transfer' ? ' <small class="muted">저축</small>' : '') + '</span><span>' + won(f.amount) + ' ' + st + '</span></div>';
       }).join('') + (fl.length > 8 ? '<div class="crow"><span class="muted">외 ' + (fl.length - 8) + '개</span><span></span></div>' : '') +
-        '<div class="crow total"><b>한 달 합계</b><b>' + won(fxT) + '원</b></div>';
+        '<div class="crow total"><b>한 달 고정 지출</b><b>' + won(fxT) + '원</b></div>' +
+        (fixedSaveTotal() ? '<div class="crow"><span>한 달 저축·적금</span><b>' + won(fixedSaveTotal()) + '원</b></div>' : '');
     }
     h += '</section>';
     // 자산 흐름
     var cards = sortedAccounts().filter(function (a) { return a.group === 'card' && a.perfTarget > 0; });
     h += '<section class="sec"><div class="sec-h"><b>🏦 자산</b><small class="muted">' + P.start.slice(2).replace(/-/g, '.') + ' ~ ' + P.end.slice(2).replace(/-/g, '.') + '</small></div><div class="ctable">' +
-      '<div class="crow"><span>전월대비 지출 (당월/전월)</span><b>' + (prevExp ? Math.round(exp / prevExp * 100) + '%' : '-') + '</b></div>' +
+      '<div class="crow"><span>전월대비 지출 (당월/전월)</span><b>' + (prevExp ? Math.round(capExp / prevExp * 100) + '%' : '-') + '</b></div>' +
       '<div class="crow"><span>수입</span><b class="inc">' + won(inc) + '원</b></div>' +
       '<div class="crow"><span>지출 (현금, 은행)</span><b>' + won(byGroup.cashbank) + '원</b></div>' +
       '<div class="crow"><span>지출 (카드)</span><b>' + won(byGroup.card) + '원</b></div>' +
@@ -1434,7 +1482,8 @@
     var cur = viewPeriod(0);
     var h = '<div class="sticky">' + topbar('더보기') + '</div><div class="content">';
     h += '<div class="card set"><h3>📅 한 달 기간</h3>' +
-      '<label class="set-row"><span>월 시작일</span><select data-set="monthStartDay">' + dayOpts + '</select></label>' +
+      '<div class="set-row"><span>월급날 · 생활비<small>' + (payDayOn() ? '월급날 ' + S.payDay + '일 · 생활비·예산은 월급날 기준' : '정하면 생활비·예산을 월급날부터 계산해요') + (S.livingGoal > 0 ? ' · 목표 ' + won(S.livingGoal) + '원' : '') + '</small></span><button class="mini' + (payDayOn() ? '' : ' primary') + '" data-act="livingEdit">설정</button></div>' +
+      '<label class="set-row"><span>달력·내역 월 시작일<small>보통은 1일 그대로 두세요</small></span><select data-set="monthStartDay">' + dayOpts + '</select></label>' +
       '<label class="set-row"><span>달력 첫 요일</span><select data-set="weekStart"><option value="mon"' + (S.weekStart !== 'sun' ? ' selected' : '') + '>월요일</option><option value="sun"' + (S.weekStart === 'sun' ? ' selected' : '') + '>일요일</option></select></label>' +
       '<label class="set-row"><span>시작일이 주말이면</span><select data-set="weekendAdjust">' +
       '<option value="none"' + (S.weekendAdjust === 'none' ? ' selected' : '') + '>그대로</option>' +
@@ -1535,6 +1584,7 @@
     statsKind: function (t) { statsKind = t.getAttribute('data-v'); render(); },
     toggleCat: function (t) { var id = t.getAttribute('data-id'); statsOpen[id] = !statsOpen[id]; render(); },
     budgetEdit: function () { openBudgetForm(); },
+    livingEdit: function () { openLivingForm(); },
     catManage: function (t) { openCategoryManager(t.getAttribute('data-kind')); },
     smsPerm: function () {
       onceNative('smsPermission', function (d) {
@@ -1646,7 +1696,7 @@
       if (!validBackup(obj)) { toast('가계부 백업 파일이 아니에요'); return; }
       confirmBox('백업 파일로 복원할까요?\n내역 ' + obj.transactions.length + '건, 자산 ' + obj.accounts.length + '개\n\n지금 휴대폰에 있는 데이터는 이 백업으로 바뀌어요.', '복원하기', true).then(function (ok) {
         if (!ok) return;
-        DB = migrate(obj); dataBroken = false; ensureSimpleCats(); save(true); pendingItems = []; loadPending(); render(); toast('복원했어요');
+        DB = migrate(obj); dataBroken = false; ensureSimpleCats(); ensurePayDay(); save(true); pendingItems = []; loadPending(); render(); toast('복원했어요');
       });
     });
     nativeCall('openFile');
@@ -2254,9 +2304,138 @@
     });
   }
 
+  // ================= 월급날 기준 기간 (생활비·예산) =================
+  // 달력·일일·월별은 1일~말일로 보고, 생활비와 예산만 월급날부터 다음 월급날 전날까지 계산해요
+  function payDayOn() { return (parseInt(DB.settings.payDay, 10) || 0) > 0; }
+  function payDayDate(y, m) {
+    var S = DB.settings, pd = parseInt(S.payDay, 10) || 1;
+    var d = new Date(y, m - 1, Math.min(pd, new Date(y, m, 0).getDate()));
+    var w = d.getDay(), adj = S.payWeekend || 'before';
+    if (adj === 'before') { if (w === 6) d.setDate(d.getDate() - 1); else if (w === 0) d.setDate(d.getDate() - 2); }
+    else if (adj === 'after') { if (w === 6) d.setDate(d.getDate() + 2); else if (w === 0) d.setDate(d.getDate() + 1); }
+    return d;
+  }
+  function payPeriodStarting(y, m) {
+    var n = nextYM(y, m, 1);
+    return { y: y, m: m, key: y + '-' + pad(m), start: ymd(payDayDate(y, m)), end: ymd(addDays(payDayDate(n.y, n.m), -1)), label: m + '월 월급', pay: true };
+  }
+  function payPeriodContaining(date) {
+    var d = parseYmd(date), y = d.getFullYear(), m = d.getMonth() + 1, P = payPeriodStarting(y, m), k;
+    if (date < P.start) { k = nextYM(y, m, -1); P = payPeriodStarting(k.y, k.m); }
+    else if (date > P.end) { k = nextYM(y, m, 1); P = payPeriodStarting(k.y, k.m); }
+    return P;
+  }
+  /** 생활비·예산을 계산하는 기간: 지금 보는 달이 이번 달이면 오늘이 들어 있는 월급 주기, 아니면 그 달 월급부터 */
+  function lifePeriod(off) {
+    off = off == null ? viewOffset : off;
+    if (!payDayOn()) return viewPeriod(off);
+    if (off === 0) return payPeriodContaining(today());
+    var V = viewPeriod(off);
+    return payPeriodStarting(V.y, V.m);
+  }
+  function livingExcludeIds() {
+    var S = DB.settings;
+    if (!Array.isArray(S.livingExclude)) {
+      var hz = topCats('expense').filter(function (c) { return c.name === '주거'; })[0];
+      S.livingExclude = hz ? [hz.id] : [];
+    }
+    return S.livingExclude;
+  }
+  /** 생활비 = 지출 − (뺄 분류) − (고정 지출로 등록한 내역). 적금·저축은 '이체'라서 처음부터 빠져요 */
+  function livingStats(B) {
+    var S = DB.settings, ex = {}, exFixed = S.livingExFixed !== false;
+    livingExcludeIds().forEach(function (id) { ex[id] = 1; });
+    var r = { goal: Number(S.livingGoal) || 0, used: 0, outCat: 0, outFixed: 0, saved: 0 };
+    txInRange(B.start, B.end).forEach(function (t) {
+      if (t.type === 'transfer') {
+        var to = accById(t.toAccountId);
+        if (to && (to.group === 'saving' || to.group === 'invest')) r.saved += t.amount;
+        return;
+      }
+      if (t.type !== 'expense') return;
+      var top = catTop(t.categoryId);
+      if (exFixed && t.fixedId) r.outFixed += t.amount;
+      else if (ex[t.categoryId] || (top && ex[top.id])) r.outCat += t.amount;
+      else r.used += t.amount;
+    });
+    r.remain = r.goal - r.used;
+    return r;
+  }
+  function daysLeftIn(B) {
+    var t = today();
+    if (t < B.start || t > B.end) return 0;
+    return Math.round((parseYmd(B.end) - parseYmd(t)) / 86400000) + 1;
+  }
+  /** 일일·달력 화면 위의 한 줄: 🧺 생활비 ○원 남음 · 하루 ○원 */
+  function livingLineHtml() {
+    if (!(DB.settings.livingGoal > 0)) return '';
+    var B = lifePeriod(0), L = livingStats(B), left = daysLeftIn(B);
+    var pct = Math.min(100, Math.round(L.used / L.goal * 100));
+    return '<button class="living-line" data-act="goClose"><span class="ll-t">🧺 생활비 ' +
+      (L.remain >= 0 ? '<b>' + won(L.remain) + '원</b> 남음' : '<b class="exp">' + won(-L.remain) + '원</b> 넘음') +
+      (L.remain > 0 && left > 0 ? '<small> · 하루 ' + won(Math.floor(L.remain / left)) + '원</small>' : '') + '</span>' +
+      '<span class="bar' + (pct >= 100 ? ' over' : pct > 85 ? ' warn' : '') + '"><i style="width:' + pct + '%"></i></span></button>';
+  }
+
+  // ================= 생활비 설정 =================
+  function openLivingForm() {
+    var S = DB.settings;
+    var f = { goal: Number(S.livingGoal) || 0, payDay: parseInt(S.payDay, 10) || 0, payWeekend: S.payWeekend || 'before', ex: livingExcludeIds().slice(), exFixed: S.livingExFixed !== false };
+    openSheet({
+      title: '생활비 설정', full: true,
+      render: function (api) {
+        function collect() {
+          var b = api.body;
+          f.goal = num($('#l-goal', b).value);
+          f.payDay = parseInt($('#l-pay', b).value, 10) || 0;
+          f.payWeekend = $('#l-wk', b).value;
+          f.exFixed = $('#l-fx', b).checked;
+        }
+        function previewRange() {
+          var p0 = DB.settings.payDay, w0 = DB.settings.payWeekend;
+          DB.settings.payDay = f.payDay; DB.settings.payWeekend = f.payWeekend;
+          var B = payPeriodContaining(today());
+          DB.settings.payDay = p0; DB.settings.payWeekend = w0;
+          return md(B.start) + ' ~ ' + md(B.end);
+        }
+        function draw() {
+          var days = '<option value="0"' + (!f.payDay ? ' selected' : '') + '>안 씀 (달력 달 그대로)</option>';
+          for (var d = 1; d <= 31; d++) days += '<option value="' + d + '"' + (f.payDay === d ? ' selected' : '') + '>매달 ' + (d === 31 ? '말일' : d + '일') + '</option>';
+          var h = '<label class="fld"><span>한 달 생활비 목표</span><div class="amt-row"><input id="l-goal" class="inp big" inputmode="numeric" value="' + numStr(f.goal) + '" placeholder="예: 1,000,000"><span class="unit">원</span></div>' +
+            '<small class="hint">밥값·카페·장보기·교통·쇼핑·여가처럼 아껴 쓸 수 있는 돈의 목표예요.</small></label>';
+          h += '<div class="row2"><label class="fld"><span>월급날</span><select id="l-pay" class="inp">' + days + '</select></label>' +
+            '<label class="fld"><span>월급날이 주말이면</span><select id="l-wk" class="inp">' +
+            '<option value="before"' + (f.payWeekend === 'before' ? ' selected' : '') + '>앞 금요일</option>' +
+            '<option value="after"' + (f.payWeekend === 'after' ? ' selected' : '') + '>다음 월요일</option>' +
+            '<option value="none"' + (f.payWeekend === 'none' ? ' selected' : '') + '>그대로</option></select></label></div>';
+          h += '<p class="hint">달력·일일·월별은 1일~말일로 보고, <b>생활비와 예산만</b> 월급날부터 다음 월급날 전날까지 계산해요.' + (f.payDay ? ' 지금: <b>' + previewRange() + '</b>' : '') + '</p>';
+          h += '<div class="fld"><span>생활비에서 뺄 분류 (줄일 수 없는 돈)</span><div class="chips">' + topCats('expense').map(function (c) {
+            return '<button class="chip' + (f.ex.indexOf(c.id) >= 0 ? ' on' : '') + '" data-act="ex" data-id="' + c.id + '">' + (c.icon || '') + ' ' + esc(c.name) + '</button>';
+          }).join('') + '</div></div>';
+          h += '<label class="chk"><input type="checkbox" id="l-fx"' + (f.exFixed ? ' checked' : '') + '> 고정 지출 목록에서 등록한 내역도 빼기 (관리비·통신비·보험 등)</label>';
+          h += '<div class="card"><b>💡 적금·저축은 이렇게</b><p class="muted" style="margin:6px 0 0">가족 적금·개인 적금·저축은 지출이 아니라 <b>이체</b>(월급통장 → 적금 통장)로 기록하면 생활비와 지출에서 저절로 빠지고, 자산에는 쌓여요. ' +
+            '<b>결산 → 고정 지출 → 저축·적금</b>으로 넣어 두면 날짜에 맞춰 올라와요.</p></div>';
+          h += '<div class="form-btns"><button class="btn primary grow" data-act="save">저장</button></div>';
+          api.body.innerHTML = h;
+          bindNumInput($('#l-goal', api.body), 0);
+          $('#l-pay', api.body).onchange = $('#l-wk', api.body).onchange = function () { collect(); draw(); };
+        }
+        delegate(api.body, {
+          ex: function (t) { collect(); var id = t.getAttribute('data-id'), i = f.ex.indexOf(id); if (i >= 0) f.ex.splice(i, 1); else f.ex.push(id); draw(); },
+          save: function () {
+            collect();
+            S.livingGoal = Math.round(f.goal) || 0; S.payDay = f.payDay; S.payWeekend = f.payWeekend; S.livingExclude = f.ex; S.livingExFixed = f.exFixed;
+            save(); api.close(); render(); toast('생활비 설정을 저장했어요');
+          }
+        });
+        draw();
+      }
+    });
+  }
+
   // ================= 예산 =================
   function openBudgetForm() {
-    var P = viewPeriod();
+    var P = lifePeriod();
     openSheet({
       title: '예산 설정', full: true,
       render: function (api) {
@@ -2708,12 +2887,15 @@
     return out;
   }
   function makeFixedItem(f, ym, due) {
-    var type = f.type === 'income' ? 'income' : 'expense';
+    var type = f.type === 'income' ? 'income' : f.type === 'transfer' ? 'transfer' : 'expense';
     var p = { type: type, amount: f.amount, date: due, time: '', inst: '', tail: '', merchant: f.name, hash: 'fixed-' + f.id + '-' + ym, cancel: false, fcur: '', famt: 0 };
-    var s = { type: type, amount: f.amount, cancel: false, date: due, time: '', accountId: f.accountId && accById(f.accountId) ? f.accountId : '', toAccountId: '', categoryId: f.categoryId && catById(f.categoryId) ? f.categoryId : '', memo: f.name, side: 'from' };
-    return { id: 'fixed-' + f.id + '-' + ym, local: true, source: 'fixed', fixedId: f.id, ym: ym, sender: '고정 지출', body: f.name + ' ' + won(f.amount) + '원 (매달 ' + f.day + '일)', ts: Date.now(), p: p, s: s, touched: true };
+    var s = { type: type, amount: f.amount, cancel: false, date: due, time: '', accountId: f.accountId && accById(f.accountId) ? f.accountId : '',
+      toAccountId: type === 'transfer' && f.toAccountId && accById(f.toAccountId) ? f.toAccountId : '',
+      categoryId: type !== 'transfer' && f.categoryId && catById(f.categoryId) ? f.categoryId : '', memo: f.name, side: 'from' };
+    return { id: 'fixed-' + f.id + '-' + ym, local: true, source: 'fixed', fixedId: f.id, ym: ym, sender: type === 'transfer' ? '고정 저축' : '고정 지출', body: f.name + ' ' + won(f.amount) + '원 (매달 ' + f.day + '일)', ts: Date.now(), p: p, s: s, touched: true };
   }
-  function fixedMonthTotal() { var n = 0; DB.fixed.forEach(function (f) { if (f.active && f.type !== 'income') n += f.amount; }); return n; }
+  function fixedMonthTotal() { var n = 0; DB.fixed.forEach(function (f) { if (f.active && (f.type || 'expense') === 'expense') n += f.amount; }); return n; }
+  function fixedSaveTotal() { var n = 0; DB.fixed.forEach(function (f) { if (f.active && f.type === 'transfer') n += f.amount; }); return n; }
   function fixedDoneThisMonth(f) {
     var now = new Date(), ym = now.getFullYear() + '-' + pad(now.getMonth() + 1);
     return f.last === ym;
@@ -2900,16 +3082,17 @@
         function draw() {
           var list = DB.fixed.slice().sort(function (a, b) { return (a.day || 99) - (b.day || 99); });
           var h = '<div class="card net"><span>한 달 고정 지출</span><b>' + won(fixedMonthTotal()) + '원</b>' +
-            '<small class="muted">결제일이 되면 “자동 인식된 내역”에 올라와요. 확인하고 <b>등록</b>만 누르면 돼요.</small></div>';
+            (fixedSaveTotal() ? '<div class="net-sub"><span>저축·적금 <b>' + won(fixedSaveTotal()) + '</b></span></div>' : '') +
+            '<small class="muted">날짜가 되면 “자동 인식된 내역”에 올라와요. 확인하고 <b>등록</b>만 누르면 돼요.</small></div>';
           h += '<div class="btn-row"><button class="btn" data-act="add">＋ 고정 지출 추가</button><button class="btn" data-act="ocr">📷 캡쳐로 불러오기</button></div>';
           if (!list.length) h += '<div class="empty">아직 고정 지출이 없어요.<br><small>월세·관리비·통신비·구독료처럼 매달 나가는 돈을 넣어 두세요.</small></div>';
           else {
             h += '<div class="card list">' + list.map(function (f) {
               var done = fixedDoneThisMonth(f);
               return '<button class="tx" data-act="edit" data-id="' + f.id + '"><span class="tx-ic fx-day">' + (f.day ? (f.day >= 31 ? '말일' : f.day + '일') : '-') + '</span>' +
-                '<span class="tx-main"><span class="tx-title">' + esc(f.name) + '</span><span class="tx-sub">' + esc(catLabel(f.categoryId)) + ' · ' + esc(f.accountId ? accName(f.accountId) : '자산 미정') +
+                '<span class="tx-main"><span class="tx-title">' + esc(f.name) + '</span><span class="tx-sub">' + (f.type === 'transfer' ? '저축 · ' + esc(f.accountId ? accName(f.accountId) : '?') + ' → ' + esc(f.toAccountId ? accName(f.toAccountId) : '?') : esc(catLabel(f.categoryId)) + ' · ' + esc(f.accountId ? accName(f.accountId) : '자산 미정')) +
                 (f.active ? '' : ' · 꺼 둠') + (done ? ' · 이번 달 ✓' : '') + '</span></span>' +
-                '<span class="tx-amt ' + (f.type === 'income' ? 'inc' : 'exp') + '">' + (f.type === 'income' ? '+' : '-') + won(f.amount) + '</span></button>';
+                '<span class="tx-amt ' + (f.type === 'income' ? 'inc' : f.type === 'transfer' ? 'tr' : 'exp') + '">' + (f.type === 'income' ? '+' : f.type === 'transfer' ? '' : '-') + won(f.amount) + '</span></button>';
             }).join('') + '</div>';
           }
           api.body.innerHTML = h;
@@ -2937,7 +3120,8 @@
           f.amount = num($('#x-amt', b).value);
           f.day = parseInt($('#x-day', b).value, 10) || 0;
           f.accountId = $('#x-acc', b).value;
-          f.categoryId = $('#x-cat', b).value;
+          var xc = $('#x-cat', b); f.categoryId = xc ? xc.value : '';
+          var xt = $('#x-to', b); f.toAccountId = xt ? xt.value : '';
           f.memo = $('#x-memo', b).value.trim();
           f.active = $('#x-on', b).checked;
           f.suggest = $('#x-sug', b).checked;
@@ -2945,14 +3129,17 @@
         function draw() {
           var days = '';
           for (var d = 1; d <= 31; d++) days += '<option value="' + d + '"' + (f.day === d ? ' selected' : '') + '>매달 ' + (d === 31 ? '말일 (31일)' : d + '일') + '</option>';
-          var h = '<div class="seg wide">' + ['expense', 'income'].map(function (k) {
-            return '<button data-act="type" data-v="' + k + '" class="' + (f.type === k ? 'on ' + k : '') + '">' + (k === 'expense' ? '고정 지출' : '고정 수입') + '</button>';
+          var h = '<div class="seg wide">' + ['expense', 'transfer', 'income'].map(function (k) {
+            return '<button data-act="type" data-v="' + k + '" class="' + (f.type === k ? 'on ' + k : '') + '">' + (k === 'expense' ? '고정 지출' : k === 'transfer' ? '저축·적금' : '고정 수입') + '</button>';
           }).join('') + '</div>';
+          if (f.type === 'transfer') h += '<p class="hint">월급통장에서 적금 통장으로 보내는 돈처럼 매달 모으는 돈이에요. 지출이 아니라 <b>이체</b>로 기록돼서 생활비·지출에서 빠지고, 적금 자산에 쌓여요.</p>';
           h += '<label class="fld"><span>이름</span><input id="x-name" class="inp" value="' + esc(f.name) + '" placeholder="예: 넷플릭스, 관리비, 월세"></label>';
           h += '<div class="row2"><label class="fld"><span>금액</span><input id="x-amt" class="inp" inputmode="numeric" value="' + numStr(f.amount) + '"></label>' +
             '<label class="fld"><span>날짜</span><select id="x-day" class="inp">' + days + '</select></label></div>';
-          h += '<label class="fld"><span>' + (f.type === 'income' ? '입금 자산' : '결제 자산') + '</span><select id="x-acc" class="inp">' + accOptions(f.accountId, '자산을 골라 주세요') + '</select></label>';
-          h += '<label class="fld"><span>분류</span><select id="x-cat" class="inp">' + catOptions(f.type, f.categoryId) + '</select></label>';
+          h += '<label class="fld"><span>' + (f.type === 'income' ? '입금 자산' : f.type === 'transfer' ? '보내는 자산 (월급통장 등)' : '결제 자산') + '</span><select id="x-acc" class="inp">' + accOptions(f.accountId, '자산을 골라 주세요') + '</select></label>';
+          if (f.type === 'transfer') h += '<label class="fld"><span>받는 자산 (적금·저축 통장)</span><select id="x-to" class="inp">' + accOptions(f.toAccountId, '받는 자산을 골라 주세요') + '</select>' +
+            '<small class="hint">적금 통장이 없으면 자산 → ＋에서 종류를 <b>🐷 저축·적금</b>으로 만들어 주세요.</small></label>';
+          else h += '<label class="fld"><span>분류</span><select id="x-cat" class="inp">' + catOptions(f.type, f.categoryId) + '</select></label>';
           h += '<label class="fld"><span>메모</span><input id="x-memo" class="inp" value="' + esc(f.memo || '') + '"></label>';
           h += '<label class="chk"><input type="checkbox" id="x-sug"' + (f.suggest !== false ? ' checked' : '') + '> 날짜가 되면 “자동 인식된 내역”에 올려 주기</label>';
           h += '<label class="chk"><input type="checkbox" id="x-on"' + (f.active ? ' checked' : '') + '> 사용하기 (끄면 합계와 제안에서 빠져요)</label>';
@@ -2961,7 +3148,7 @@
           bindNumInput($('#x-amt', api.body), 0);
         }
         delegate(api.body, {
-          type: function (t) { collect(); f.type = t.getAttribute('data-v'); f.categoryId = ''; draw(); },
+          type: function (t) { collect(); f.type = t.getAttribute('data-v'); f.categoryId = ''; if (!f.name && f.type === 'transfer') f.name = '적금'; draw(); },
           del: function () {
             confirmBox('“' + fx.name + '” 고정 지출을 지울까요?\n(이미 등록한 내역은 그대로 있어요)', '삭제', true).then(function (ok) {
               if (!ok) return;
@@ -2974,6 +3161,8 @@
             collect();
             if (!f.name) { toast('이름을 넣어 주세요'); return; }
             if (!(f.amount > 0)) { toast('금액을 넣어 주세요'); return; }
+            if (f.type === 'transfer' && (!f.toAccountId || f.toAccountId === f.accountId)) { toast('받는 자산(적금 통장)을 골라 주세요'); return; }
+            if (f.type !== 'transfer') f.toAccountId = '';
             if (isNew) DB.fixed.push(Object.assign({ id: uid(), since: today() }, f));
             else { var rec = DB.fixed.filter(function (x) { return x.id === fx.id; })[0]; if (rec) Object.assign(rec, f); }
             localPending = localPending.filter(function (x) { return !(fx && x.fixedId === fx.id); });
@@ -3086,7 +3275,7 @@
       accRows.push([groupOf(a.group).name, a.name, a.currency || 'KRW', foreign ? D(b) : W(b), W(accKrw(a, b)), a.perfTarget ? W(a.perfTarget) : '',
         a.group === 'card' ? W(cardUsage(a.id, now.getFullYear(), now.getMonth() + 1)) : '', a.keys.join(', '), a.memo || '', a.hidden ? '숨김' : '']);
     });
-    var P = viewPeriod(0);
+    var P = lifePeriod(0);
     var budRows = [['분류', '매달 예산', P.label + ' 예산', P.label + ' 사용', '남은 금액']];
     var used = {}, usedAll = 0;
     txInRange(P.start, P.end).forEach(function (t) { if (t.type !== 'expense') return; usedAll += t.amount; var top = catTop(t.categoryId); var id = top ? top.id : '_none'; used[id] = (used[id] || 0) + t.amount; });
@@ -3190,6 +3379,7 @@
     if (/카드|체크/.test(s)) return 'card';
     if (/증권|CMA|투자|주식|ISA|연금|IRP/i.test(s)) return 'invest';
     if (/대출|마이너스|할부금/.test(s)) return 'loan';
+    if (/적금|저축|청약|정기\s*예금/.test(s)) return 'saving';
     if (/현금|지갑/.test(s)) return 'cash';
     if (/페이|머니|포인트|상품권/.test(s)) return 'etc';
     return 'bank';
@@ -3447,7 +3637,7 @@
     var st = { kind: kind || O.guessKind(rows), items: [], opt: { scope: 'base', mode: 'merge', acc: '' } };
     var invest = sortedAccounts().filter(function (a) { return a.group === 'invest'; });
     st.opt.acc = (invest[0] || {}).id || '';
-    var P = viewPeriod(0);
+    var P = lifePeriod(0);
     st.items = buildOcrItems(st.kind, rows);
     openSheet({
       title: '캡쳐 확인', full: true,

@@ -438,3 +438,9 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .day-pick::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .today-btn { margin-right: 2px; }
 .day-list { padding: 4px 8px; }
+/* 생활비 한 줄 */
+.living-line { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); box-shadow: var(--accent); border-radius: 14px; padding: 10px 14px 12px; margin-bottom: 12px; }
+.living-line .ll-t { display: block; font-size: 14px; margin-bottom: 6px; }
+.living-line .ll-t small { color: var(--sub); font-size: 12px; }
+.cal-living { padding: 12px 12px 0; }
+.cal-living .living-line { margin-bottom: 0; }
