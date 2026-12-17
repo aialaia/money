@@ -1,0 +1,56 @@
+// node tests/parser.test.js
+const P = require('../app/src/main/assets/www/parser.js');
+const TS = new Date(2026, 11, 17, 12, 31).getTime();
+
+const cases = [
+  ['신한카드 한 줄', '[Web발신]\n신한카드(1234)승인 홍*동 12,000원(일시불)12/17 12:30 스타벅스 누적1,234,567원', '',
+    { type: 'expense', amount: 12000, date: '2026-12-17', time: '12:30', inst: '신한카드', tail: '1234', merchant: '스타벅스' }],
+  ['KB국민카드 여러 줄', '[Web발신]\nKB국민카드1234승인\n홍*동님\n12,000원 일시불\n12/17 12:30\n스타벅스강남점\n누적1,234,567원', '',
+    { amount: 12000, inst: 'KB국민카드', tail: '1234', merchant: '스타벅스강남점' }],
+  ['우리카드', '[Web발신]\n우리(1234)승인\n홍*동님\n45,000원 일시불\n12/17 19:05\n이마트 성수점\n누적512,300원', '',
+    { amount: 45000, inst: '우리카드', tail: '1234', merchant: '이마트 성수점', time: '19:05' }],
+  ['NH카드', '[Web발신]\nNH카드1*2*승인\n홍*동\n8,500원 일시불\n12/17 08:12\nGS25역삼점\n총누적123,000원', '',
+    { amount: 8500, inst: 'NH농협카드', tail: '1*2*', merchant: 'GS25역삼점' }],
+  ['NH카드 취소', '[Web발신]\nNH카드1*2*승인취소\n홍*동\n8,500원\n12/17 09:00\nGS25역삼점', '',
+    { amount: 8500, cancel: true, inst: 'NH농협카드', merchant: 'GS25역삼점' }],
+  ['할부', '[Web발신]\n신한카드(5678)승인 홍*동 360,000원(03개월)12/16 20:11 쿠팡 누적1,594,567원', '',
+    { amount: 360000, tail: '5678', merchant: '쿠팡', date: '2026-12-16' }],
+  ['KB은행 체크 출금', '[Web발신]\n[KB]12/17 12:30\n123456**789\n스타벅스\n체크카드출금\n12,000\n잔액1,234,567', '',
+    { type: 'expense', amount: 12000, inst: 'KB국민은행', tail: '789', merchant: '스타벅스' }],
+  ['KB은행 입금', '[Web발신]\n[KB]12/25 09:00\n123456**789\n(주)회사이름\n입금\n3,000,000\n잔액4,234,567', '',
+    { type: 'income', amount: 3000000, inst: 'KB국민은행', date: '2026-12-25', merchant: '주 회사이름' }],
+  ['농협 출금', '[Web발신]\n농협 출금12,000원\n12/17 12:30 351-****-1234-53\n스타벅스\n잔액1,234,567원', '',
+    { type: 'expense', amount: 12000, inst: 'NH농협은행', merchant: '스타벅스' }],
+  ['우리은행 카드대금', '[Web발신]\n우리 12/17 12:30\n*123456\n출금 50,000원\n신한카드\n잔액 1,234,567원', '',
+    { type: 'expense', amount: 50000, inst: '우리은행', counterInst: '신한카드', merchant: '신한카드' }],
+  ['신한은행', '[Web발신]\n신한12/17 12:30 110-***-123456 출금 30,000 잔액 1,234,567 관리비', '',
+    { type: 'expense', amount: 30000, inst: '신한은행', tail: '3456', merchant: '관리비' }],
+  ['토스뱅크 알림', '토스뱅크\n4,500원 결제\n메가MGC커피 역삼점', '토스뱅크',
+    { amount: 4500, inst: '토스뱅크', merchant: '메가MGC커피 역삼점' }],
+  ['카카오뱅크 출금 알림', '출금 15,000원\n홍길동 | 잔액 100,000원', '카카오뱅크',
+    { type: 'expense', amount: 15000, inst: '카카오뱅크', merchant: '홍길동' }],
+  ['카카오뱅크 입금 알림', '입금 1,000,000원\n엄마 | 잔액 1,100,000원', '카카오뱅크',
+    { type: 'income', amount: 1000000, merchant: '엄마' }],
+  ['카톡 알림톡', '신한카드\n[신한카드] 승인 홍*동님 23,800원 일시불 12/17 13:02 배달의민족 누적 1,258,367원', '카카오톡',
+    { amount: 23800, inst: '신한카드', merchant: '배달의민족', time: '13:02' }],
+  ['미래에셋 체결', '[Web발신]\n[미래에셋증권] 매수체결\n삼성전자 10주\n체결단가 70,000원', '',
+    { trade: true, inst: '미래에셋증권' }],
+  ['광고', '(광고)[신한카드] 연말 최대 50,000원 캐시백! 무료거부 0801234567', '', { ignore: true }],
+  ['승인거절', '[Web발신]\n신한카드(1234) 승인거절 잔액부족 12,000원 12/17 12:30 스타벅스', '', { ignore: true }],
+  ['해외', '[Web발신]\nKB국민카드1234 해외승인 홍*동님 USD 12.50 12/17 12:30 AMAZON', '',
+    { amount: 0, inst: 'KB국민카드' }],
+  ['작년 12월 문자를 1월에', '[Web발신]\n신한카드(1234)승인 홍*동 9,900원(일시불)12/31 23:50 넷플릭스 누적1원', '',
+    { date: '2025-12-31', merchant: '넷플릭스' }, new Date(2026, 0, 2).getTime()],
+];
+
+let fail = 0;
+for (const [name, body, sender, exp, ts] of cases) {
+  const r = P.parse(body, ts || TS, sender);
+  const bad = Object.keys(exp).filter(k => r[k] !== exp[k]);
+  if (bad.length) {
+    fail++;
+    console.log('✗', name, bad.map(k => `${k}: 기대=${JSON.stringify(exp[k])} 결과=${JSON.stringify(r[k])}`).join(' / '));
+  } else console.log('✓', name, `| ${r.type} ${r.amount} ${r.date} ${r.time} ${r.inst}#${r.tail} "${r.merchant}"`);
+}
+console.log(fail ? `\n${fail}개 실패` : '\n모두 통과');
+process.exit(fail ? 1 : 0);

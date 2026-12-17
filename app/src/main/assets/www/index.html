@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>가계부</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main id="view"></main>
+  <button id="fab" class="fab" aria-label="내역 추가">＋</button>
+  <nav id="nav" class="nav">
+    <button data-tab="ledger" class="on"><span class="ni">📒</span><span>내역</span><i class="nbadge" id="pendBadge"></i></button>
+    <button data-tab="assets"><span class="ni">🏦</span><span>자산</span></button>
+    <button data-tab="stats"><span class="ni">📊</span><span>통계·예산</span></button>
+    <button data-tab="settings"><span class="ni">⚙️</span><span>설정</span></button>
+  </nav>
+</div>
+<div id="toast" class="toast"></div>
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
