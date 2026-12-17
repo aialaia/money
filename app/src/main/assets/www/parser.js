@@ -22,6 +22,7 @@
     { re: /카카오\s*뱅크/, name: '카카오뱅크', kind: 'bank' },
     { re: /케이\s*뱅크/, name: '케이뱅크', kind: 'bank' },
     { re: /미래에셋/, name: '미래에셋증권', kind: 'invest' },
+    { re: /토스\s*증권/, name: '토스증권', kind: 'invest' },
     { re: /KB\s*국민\s*은행|국민\s*은행|\[\s*KB\s*\]|KB\s*스타|KB\s*\d{1,2}\/\d{1,2}/, name: 'KB국민은행', kind: 'bank' },
     { re: /우리\s*은행|\[\s*우리\s*\]|우리\s*WON|우리\s*\d{1,2}\/\d{1,2}/, name: '우리은행', kind: 'bank' },
     { re: /농협|NH\s*(뱅크|은행|올원|스마트)|\[\s*NH\s*\]/, name: 'NH농협은행', kind: 'bank' },
@@ -109,6 +110,77 @@
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
+  // 외화 금액 (해외 결제): "USD 12.50", "12.50 USD", "$12.50", "JPY 1,200", "1,200엔"
+  var FX_CODES = 'USD|JPY|EUR|CNY|GBP|HKD|TWD|VND|THB|SGD|AUD|CAD|PHP|CHF|NZD|MYR|IDR|MOP';
+  var FX_SYMBOL = { '$': 'USD', 'US$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '달러': 'USD', '엔': 'JPY', '유로': 'EUR', '위안': 'CNY', '파운드': 'GBP', '바트': 'THB', '동': 'VND' };
+  var FX_RES = [
+    { re: new RegExp('(?:^|[^A-Z])(' + FX_CODES + ')\\s*([\\d,]+(?:\\.\\d+)?)'), c: 1, a: 2 },
+    { re: new RegExp('([\\d,]*\\d(?:\\.\\d+)?)\\s*(' + FX_CODES + ')(?![A-Z])'), c: 2, a: 1 },
+    { re: /(US\$|\$|€|£|¥)\s*([\d,]+(?:\.\d+)?)/, c: 1, a: 2 },
+    { re: /([\d,]*\d(?:\.\d+)?)\s*(달러|엔|유로|위안|파운드|바트)(?![가-힣])/, c: 2, a: 1 }
+  ];
+  function findForeign(flat) {
+    for (var i = 0; i < FX_RES.length; i++) {
+      var m = flat.match(FX_RES[i].re);
+      if (!m) continue;
+      var code = m[FX_RES[i].c], amt = parseFloat(String(m[FX_RES[i].a]).replace(/,/g, ''));
+      code = FX_SYMBOL[code] || code;
+      if (amt > 0 && isFinite(amt)) return { cur: code, amount: amt, text: m[0] };
+    }
+    return null;
+  }
+
+  // 주식 체결 알림: 종목·수량·단가
+  var NUM = '(\\d[\\d,]*(?:\\.\\d+)?)';
+  var QTY_RE = new RegExp(NUM + '\\s*주(?![식문가권])');
+  function toNum(s) { var n = parseFloat(String(s || '').replace(/,/g, '')); return isFinite(n) ? n : 0; }
+  function cleanStockName(s) {
+    if (!s) return '';
+    s = s.replace(/\[[^\]]{0,16}\]/g, ' ')
+      .replace(new RegExp(NUM + '\\s*주(?![식문가권])', 'g'), ' ')
+      .replace(/\d+(-[\d*]+)+/g, ' ')
+      .replace(/(US\$|\$|€|£|¥)\s*\d[\d,]*(\.\d+)?/g, ' ')
+      .replace(/\d[\d,]*(\.\d+)?\s*(원|USD|달러)/g, ' ')
+      .replace(/\d{1,3}(,\d{3})+(\.\d+)?/g, ' ')
+      .replace(/(^|\s)\d{1,2}[\/.]\d{1,2}(\s|$)|\d{1,2}:\d{2}(:\d{2})?/g, ' ');
+    for (var i = 0; i < INSTS.length; i++) s = s.replace(new RegExp(INSTS[i].re.source, 'g'), ' ');
+    s = s.replace(/증권|투자증권|주식\s*체결|체결\s*안내|체결|매수|매도|구매|판매|주문|완료|안내|알림|정정|취소|평균|단가|주당|금액|수량|계좌|종목명?|시장가|지정가|해외|국내|Web\s*발신|했어요|했습니다|되었습니다/g, ' ')
+      .replace(/[|:()\[\]{}<>·•,.\-_\/~!?*]+/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    return s.slice(0, 30);
+  }
+  function findTrade(text, flat) {
+    var t = { side: /매도|판매/.test(flat) && !/매수|구매/.test(flat) ? 'sell' : 'buy', name: '', qty: 0, price: 0, cur: 'KRW' };
+    if (/매수|매도/.test(flat) && /매도/.test(flat) && /매수/.test(flat)) t.side = flat.indexOf('매도') < flat.indexOf('매수') ? 'sell' : 'buy';
+    var q = flat.match(QTY_RE);
+    if (q) t.qty = toNum(q[1]);
+    var pm = flat.match(new RegExp('(체결\\s*단가|체결\\s*가격?|단가|주당|평균\\s*단가|1주\\s*가격)\\s*:?\\s*(US\\$|\\$)?\\s*' + NUM));
+    if (pm) { t.price = toNum(pm[3]); if (pm[2]) t.cur = 'USD'; }
+    if (!t.price) {
+      var tm = flat.match(new RegExp('(체결\\s*금액|총\\s*금액|거래\\s*금액|주문\\s*금액)\\s*:?\\s*(US\\$|\\$)?\\s*' + NUM));
+      if (tm && t.qty) { t.price = Math.round(toNum(tm[3]) / t.qty * 10000) / 10000; if (tm[2]) t.cur = 'USD'; }
+    }
+    if (!t.price) {
+      var won = flat.match(/(\d[\d,]*)\s*원/);
+      if (won) t.price = toNum(won[1]);
+    }
+    if (/\$|USD|달러/.test(flat)) t.cur = 'USD';
+    var lm = text.match(/종목(?:명)?\s*[:：]\s*([^\n]+)/);
+    if (lm) t.name = cleanStockName(lm[1]);
+    if (!t.name) {
+      var lines = text.split('\n'), qi = -1, i;
+      for (i = 0; i < lines.length; i++) if (QTY_RE.test(lines[i])) { qi = i; break; }
+      if (qi >= 0) {
+        t.name = cleanStockName(lines[qi]);
+        for (i = qi - 1; !t.name && i >= 0; i--) t.name = cleanStockName(lines[i]);
+        for (i = qi + 1; !t.name && i < lines.length; i++) t.name = cleanStockName(lines[i]);
+      } else {
+        for (i = 0; !t.name && i < lines.length; i++) t.name = cleanStockName(lines[i]);
+      }
+    }
+    return t;
+  }
+
   function findDateTime(flat, ts) {
     var rec = new Date(ts || Date.now());
     var y = rec.getFullYear(), mo = 0, d = 0, hh = -1, mi = -1, m;
@@ -152,7 +224,10 @@
       .replace(/\d+(-[\d*]+)+/g, ' ')
       .replace(/\d{1,2}\s*[\/.]\s*\d{1,2}/g, ' ')
       .replace(/\d{1,2}:\d{2}(:\d{2})?/g, ' ')
-      .replace(/\(\s*\d{3,4}\s*\)/g, ' ');
+      .replace(/\(\s*\d{3,4}\s*\)/g, ' ')
+      .replace(new RegExp('(^|[^A-Z])(' + FX_CODES + ')(?![A-Z])', 'g'), ' ')
+      .replace(/(US\$|\$|€|£|¥)\s*[\d,.]+/g, ' ')
+      .replace(/\d+\.\d+/g, ' ');
     for (var i = 0; i < INSTS.length; i++) {
       s = s.replace(new RegExp(INSTS[i].re.source, 'g'), ' ');
     }
@@ -197,7 +272,8 @@
     var res = {
       ok: false, type: 'expense', cancel: false, ignore: false, reason: '', trade: false,
       amount: 0, balance: null, date: '', time: '', inst: '', instKind: '', tail: '',
-      counterInst: '', merchant: '', hash: hash(raw)
+      counterInst: '', merchant: '', hash: hash(raw),
+      fcur: '', famt: 0, tradeInfo: null
     };
 
     if (/\(광고\)|\[광고\]|광고\s*\)/.test(flat)) { res.ignore = true; res.reason = '광고 문자'; }
@@ -213,24 +289,27 @@
     res.tail = findTail(flat);
 
     res.cancel = /취소/.test(flat) && !/취소\s*(가능|시)/.test(flat);
-    res.trade = /매수|매도|체결/.test(flat);
+    res.trade = /매수|매도|체결/.test(flat) || (/구매|판매/.test(flat) && QTY_RE.test(flat) && /증권|주당|주식/.test(flat + ' ' + senderText));
     var ki = firstIndex(flat, /입금|급여|환급|이자\s*지급|캐시백\s*지급/);
     var ke = firstIndex(flat, /출금|승인|결제|사용|지급|납부|자동\s*이체|인출|구매/);
     if (ki >= 0 && (ke < 0 || ki < ke)) res.type = 'income';
     else res.type = 'expense';
 
-    var a = findAmount(flat);
+    var fx = findForeign(flat);
+    if (fx) { res.fcur = fx.cur; res.famt = fx.amount; }
+    var a = findAmount(fx ? flat.replace(fx.text, ' ') : flat);
     res.amount = a.amount; res.balance = a.balance;
     var dt = findDateTime(flat, ts);
     res.date = dt.date; res.time = dt.time;
     res.merchant = findMerchant(text);
     if (res.counterInst && res.merchant === '') res.merchant = res.counterInst;
-    res.ok = res.amount > 0 && !res.ignore;
-    if (!res.amount && !res.ignore) res.reason = '금액을 찾지 못했어요';
+    if (res.trade) res.tradeInfo = findTrade(text, flat);
+    res.ok = (res.amount > 0 || res.famt > 0 || (res.tradeInfo && res.tradeInfo.qty > 0)) && !res.ignore;
+    if (!res.amount && !res.ignore) res.reason = res.famt ? '외화 금액이에요 (환율로 원화를 계산해요)' : '금액을 찾지 못했어요';
     return res;
   }
 
-  var api = { parse: parse, hash: hash, cleanMerchant: cleanMerchant, INSTS: INSTS };
+  var api = { parse: parse, hash: hash, cleanMerchant: cleanMerchant, findForeign: findForeign, findTrade: findTrade, INSTS: INSTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FinParser = api;
 })(this);

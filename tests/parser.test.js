@@ -39,9 +39,35 @@ const cases = [
   ['승인거절', '[Web발신]\n신한카드(1234) 승인거절 잔액부족 12,000원 12/17 12:30 스타벅스', '', { ignore: true }],
   ['해외', '[Web발신]\nKB국민카드1234 해외승인 홍*동님 USD 12.50 12/17 12:30 AMAZON', '',
     { amount: 0, inst: 'KB국민카드' }],
+  ['해외 JPY (원화 없음)', '[Web발신]\n신한카드(1234)해외승인 홍*동 JPY 1,200 12/17 12:30 LAWSON 누적1,234,567원', '',
+    { amount: 0, fcur: 'JPY', famt: 1200, merchant: 'LAWSON' }],
+  ['해외 USD (원화 같이)', '[Web발신]\n신한카드(1234)해외승인 홍*동 12.99 USD(원화 18,050원) 12/17 12:30 NETFLIX.COM', '',
+    { amount: 18050, fcur: 'USD', famt: 12.99 }],
+  ['해외 USD 금액', '[Web발신]\nKB국민카드1234 해외승인 홍*동님 USD 12.50 12/17 12:30 AMAZON', '',
+    { fcur: 'USD', famt: 12.5, merchant: 'AMAZON' }],
   ['작년 12월 문자를 1월에', '[Web발신]\n신한카드(1234)승인 홍*동 9,900원(일시불)12/31 23:50 넷플릭스 누적1원', '',
     { date: '2025-12-31', merchant: '넷플릭스' }, new Date(2026, 0, 2).getTime()],
 ];
+
+// 주식 체결 알림 → 종목·수량·단가
+const trades = [
+  ['미래에셋 매수', '[Web발신]\n[미래에셋증권] 매수체결\n삼성전자 10주\n체결단가 70,000원', '', { side: 'buy', name: '삼성전자', qty: 10, price: 70000, cur: 'KRW' }],
+  ['미래에셋 매도 (종목: 줄)', '[미래에셋증권]체결안내\n계좌:123-45-678901\n종목:SK하이닉스\n매도 3주\n단가:180,500원', '', { side: 'sell', name: 'SK하이닉스', qty: 3, price: 180500 }],
+  ['ETF 한 줄', '[Web발신]\n[미래에셋] KODEX 200 매수 체결 15주 35,200원', '', { side: 'buy', name: 'KODEX 200', qty: 15, price: 35200 }],
+  ['토스증권 구매', '삼성전자 10주 구매 완료\n주당 70,000원', '토스증권', { side: 'buy', name: '삼성전자', qty: 10, price: 70000 }],
+  ['토스증권 해외 판매', '애플 0.5주 판매 완료\n주당 $230.12', '토스증권', { side: 'sell', name: '애플', qty: 0.5, price: 230.12, cur: 'USD' }],
+  ['체결 금액으로 단가 계산', '[미래에셋증권] 매수체결 TIGER 미국S&P500 4주 체결금액 80,000원', '', { name: 'TIGER 미국S&P500', qty: 4, price: 20000 }],
+];
+for (const [name, body, sender, exp] of trades) {
+  const r = P.parse(body, TS, sender);
+  cases.push([name, body, sender, { trade: true }]);
+  const ti = r.tradeInfo || {};
+  const bad = Object.keys(exp).filter(k => ti[k] !== exp[k]);
+  if (bad.length) {
+    console.log('✗', name, bad.map(k => `${k}: 기대=${JSON.stringify(exp[k])} 결과=${JSON.stringify(ti[k])}`).join(' / '));
+    process.exitCode = 1;
+  } else console.log('✓', name, `| ${ti.side} ${ti.name} ${ti.qty}주 @${ti.price} ${ti.cur}`);
+}
 
 let fail = 0;
 for (const [name, body, sender, exp, ts] of cases) {
@@ -52,5 +78,6 @@ for (const [name, body, sender, exp, ts] of cases) {
     console.log('✗', name, bad.map(k => `${k}: 기대=${JSON.stringify(exp[k])} 결과=${JSON.stringify(r[k])}`).join(' / '));
   } else console.log('✓', name, `| ${r.type} ${r.amount} ${r.date} ${r.time} ${r.inst}#${r.tail} "${r.merchant}"`);
 }
+if (process.exitCode) fail++;
 console.log(fail ? `\n${fail}개 실패` : '\n모두 통과');
 process.exit(fail ? 1 : 0);
