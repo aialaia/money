@@ -483,3 +483,6 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .upd-card { display: block; width: 100%; text-align: left; box-shadow: var(--accent); }
 .upd-card small { display: block; color: var(--sub); font-size: 12px; margin-top: 4px; }
 .nav button.dot::after { content: ''; position: absolute; top: 6px; left: 60%; width: 8px; height: 8px; border-radius: 50%; background: var(--exp); }
+.fx-row { margin-bottom: 8px; }
+.fx-row .fx-cur { flex: 0 0 44%; }
+.bill-row.total { border-top: 1.5px solid var(--line); margin-top: 2px; }

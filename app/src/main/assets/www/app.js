@@ -153,7 +153,7 @@
       },
       takeResult: function (k) { var v = mockResults[k] || ''; delete mockResults[k]; return v; },
       pickOcrImage: function () {
-        mockResults.ocr = JSON.stringify(mockOcr(window.__mockOcrKind || 'stocks'));
+        mockResults.ocr = JSON.stringify(mockOcr(window.__mockOcrSample || window.__mockOcrKind || 'stocks'));
         emit('ocr', { src: 'pick' });
       },
       httpGet: function (id, url) { setTimeout(function () { window.__native('http', JSON.stringify(mockHttp(id, url))); }, 300); },
@@ -199,6 +199,7 @@
       stocks: [['삼성전자', '725,000원'], ['10주', '+25,000원 (3.5%)'], ['애플', '$1,150.20'], ['5주', '-$32.10 (-2.7%)'], ['KODEX 200', '1,056,000원'], ['30주', '+42,000원 (4.1%)']],
       budget: [['12월 예산'], ['전체 예산', '1,500,000원'], ['식비', '120,000 / 400,000원'], ['교통', '예산 100,000원'], ['카페', '50,000원'], ['쇼핑', '200,000원']],
       accounts: [['토스뱅크 통장', '1,234,567원'], ['KB국민 ONE통장', '523,000원'], ['우리은행'], ['1002-***-123456'], ['3,450,000원'], ['총 자산', '5,207,567원']],
+      invest: [['미래에셋증권 종합 123-45-678901'], ['원화 예수금', '523,000원'], ['달러 예수금', '$1,250.30']],
       fixed: [['넷플릭스', '13,500원'], ['매월 15일 결제'], ['관리비 매달 25일', '150,000원'], ['통신비', '55,000원'], ['12.20 결제 예정'], ['유튜브 프리미엄', '14,900원']]
     };
     var lines = L(S[kind] || S.stocks);
@@ -514,7 +515,15 @@
     return b;
   }
   /** 자산 잔액을 원화로 (외화 자산은 환율을 곱해요. 환율을 모르면 0) */
-  function accKrw(a, bal) { var c = a.currency || 'KRW'; return c === 'KRW' ? bal : bal * curRate(c); }
+  /** 증권 계좌에 따로 들고 있는 외화 예수금 (예: 달러) → [{cur, amt}] */
+  function fxCash(a) {
+    var o = a && a.fx && typeof a.fx === 'object' ? a.fx : {};
+    return Object.keys(o).filter(function (k) { return Number(o[k]); }).map(function (k) { return { cur: k, amt: Number(o[k]) }; });
+  }
+  function fxCashKrw(a) { return fxCash(a).reduce(function (s, x) { return s + x.amt * curRate(x.cur); }, 0); }
+  function fxNoRate(a) { return fxCash(a).some(function (x) { return !curRate(x.cur); }); }
+  /** 자산 잔액을 원화로 (외화 자산은 환율을 곱하고, 외화 예수금도 더해요. 환율을 모르면 0) */
+  function accKrw(a, bal) { var c = a.currency || 'KRW'; return (c === 'KRW' ? bal : bal * curRate(c)) + fxCashKrw(a); }
   function cardUsage(accId, y, m) {
     var start = y + '-' + pad(m) + '-01', end = y + '-' + pad(m) + '-31';
     var s = 0;
@@ -1551,13 +1560,21 @@
   }
 
   // ---------- 자산 ----------
+  /** 자산 목록 오른쪽 잔액: 외화 자산은 ≈원, 외화 예수금이 있으면 원화·달러를 따로 */
+  function accBalHtml(a, b) {
+    var foreign = a.currency && a.currency !== 'KRW', fxs = fxCash(a);
+    if (foreign && !fxs.length) return fmtCur(b, a.currency) + '<small class="acc-sub">≈ ' + (curRate(a.currency) ? won(accKrw(a, b)) + '원' : '환율 없음') + '</small>';
+    if (!fxs.length) return won(b);
+    return won(accKrw(a, b)) + '<small class="acc-sub">' + (foreign ? fmtCur(b, a.currency) : '원화 ' + won(b)) + '</small>' +
+      fxs.map(function (x) { return '<small class="acc-sub">' + fmtCur(x.amt, x.cur) + (curRate(x.cur) ? ' ≈ ' + won(x.amt * curRate(x.cur)) : ' (환율 없음)') + '</small>'; }).join('');
+  }
   function renderAssets(v) {
     var bal = computeBalances();
     var assets = 0, debts = 0, noRate = false;
     DB.accounts.forEach(function (a) {
       if (a.hidden) return;
       var b = accKrw(a, bal[a.id] || 0);
-      if (a.currency && a.currency !== 'KRW' && !curRate(a.currency)) noRate = true;
+      if ((a.currency && a.currency !== 'KRW' && !curRate(a.currency)) || fxNoRate(a)) noRate = true;
       if (groupOf(a.group).liability) debts += b; else assets += b;
     });
     var SS = stocksSummary();
@@ -1596,7 +1613,7 @@
           (subLine ? '<small class="acc-sub">' + esc(subLine) + '</small>' : '') +
           (a.group === 'card' ? '<small class="acc-sub">' + cardLineHtml(a) + '</small>' : '') +
           (stS && stS.n ? '<small class="acc-sub">주식 ' + won(stS.evalK) + ' <i class="' + plCls(stS.plK) + '">' + pctText(stS.pct) + '</i></small>' : '') + '</span>' +
-          '<span class="acc-bal ' + (b < 0 ? 'exp' : '') + '">' + (foreign ? fmtCur(b, a.currency) + '<small class="acc-sub">≈ ' + (curRate(a.currency) ? won(accKrw(a, b)) + '원' : '환율 없음') + '</small>' : won(b)) + '</span></button>';
+          '<span class="acc-bal ' + (b < 0 ? 'exp' : '') + '">' + accBalHtml(a, b) + '</span></button>';
         if (a.group === 'card' && a.perfTarget > 0) {
           var used = cardUsage(a.id, y, m), last = cardUsage(a.id, prev.y, prev.m);
           var pct = Math.min(100, Math.round(used / a.perfTarget * 100));
@@ -2472,10 +2489,12 @@
           var list = DB.transactions.filter(function (t) { return t.accountId === a.id || t.toAccountId === a.id || t.cardId === a.id; }).sort(txSort);
           var idLine = [a.inst, a.num].filter(Boolean).join(' · ');
           var kindName = groupOf(a.group).name + (a.group === 'card' ? (a.cardKind === 'check' ? ' · 체크' : ' · 신용') : '');
-          var h = '<div class="card net"><span>' + groupOf(a.group).icon + ' ' + kindName + ' 잔액</span><b class="' + (bal < 0 ? 'exp' : '') + '">' + won(bal) + '원</b>' +
+          var inv = a.group === 'invest', topV = inv ? accKrw(a, bal) + stocksSummary(a.id).evalK : bal;
+          var h = '<div class="card net"><span>' + groupOf(a.group).icon + ' ' + (inv ? '증권 계좌 합계 (예수금 + 주식)' : kindName + ' 잔액') + '</span><b class="' + (topV < 0 ? 'exp' : '') + '">' + won(topV) + '원</b>' +
             (idLine ? '<small class="muted">' + esc(idLine) + '</small>' : '') +
             (a.memo ? '<small class="muted">' + esc(a.memo) + '</small>' : '') + '</div>';
           h += smsBalanceHint(a, bal);
+          if (a.group === 'invest') h += investBreakdownHtml(a, bal);
           if (a.group === 'card') h += cardDetailHtml(a);
           else if (!groupOf(a.group).liability) h += accFlowsHtml(a);
           h += '<div class="btn-row"><button class="btn" data-act="edit">✏️ 자산 수정</button><button class="btn" data-act="add">＋ 이 자산으로 기록</button></div>';
@@ -2486,6 +2505,8 @@
         delegate(api.body, {
           edit: function () { openAccountForm(a, draw); },
           add: function () { openTxForm(null, { accountId: a.id, type: 'expense' }); },
+          editFx: function () { openAccountForm(a, draw); },
+          openStocks: function () { openStocksSheet(); },
           editTx: function (t) { var tx = DB.transactions.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0]; if (tx) openTxForm(tx); },
           sameInst: function () { openAccountForm(null, draw, { inst: a.inst, group: a.group, cardKind: a.cardKind || 'credit', payAccountId: a.group === 'card' ? (a.payAccountId || '') : '', payDay: a.group === 'card' ? (a.payDay || 0) : 0 }); },
           fixBal: function (t) {
@@ -2536,6 +2557,8 @@
     if (!f.currency) f.currency = 'KRW';
     if (!f.cardKind) f.cardKind = 'credit';
     if (f.cutDay == null) f.cutDay = '';
+    f.fxList = fxCash(f).map(function (x) { return { cur: x.cur, amt: x.amt }; });
+    if (!f.fxList.length) f.fxList = [{ cur: 'USD', amt: 0 }];
     var liability = function () { return groupOf(f.group).liability; };
     var curInput = acc ? (liability() ? -bal : bal) : 0;
     openSheet({
@@ -2554,6 +2577,7 @@
           var ap = $('#a-pay', b); if (ap) f.payAccountId = ap.value;
           var ad = $('#a-payday', b); if (ad) f.payDay = parseInt(ad.value, 10) || 0;
           var ac = $('#a-cut', b); if (ac) f.cutDay = ac.value === '' ? '' : parseInt(ac.value, 10);
+          if ($('.fx-row', b)) f.fxList = $$('.fx-row', b).map(function (r) { return { cur: $('.fx-cur', r).value, amt: num($('.fx-amt', r).value) }; });
           var hd = $('#a-hidden', b); f.hidden = hd ? hd.checked : false;
           var cu = $('#a-cur', b); if (cu) f.currency = cu.value;
         }
@@ -2593,8 +2617,17 @@
           var fcur = f.currency && f.currency !== 'KRW';
           h += '<label class="fld"><span>통화</span><select id="a-cur" class="inp">' + curOptions(f.currency, ['USD']) + '</select>' +
             '<small class="hint">외화 통장이면 통화를 바꿔 주세요. 다른 통화는 더보기 → 보조 화폐에서 추가해요.</small></label>';
-          h += '<label class="fld"><span>' + (liability() ? '지금 갚아야 할 금액' : '지금 잔액') + '</span><div class="amt-row"><input id="a-bal" class="inp" inputmode="' + (fcur ? 'decimal' : 'numeric') + '" value="' + (curInput ? (fcur ? numStr(curInput, 2) : won(curInput)) : '') + '" placeholder="0"><span class="unit">' + (fcur ? esc(f.currency) : '원') + '</span></div>' +
+          h += '<label class="fld"><span>' + (liability() ? '지금 갚아야 할 금액' : f.group === 'invest' ? '원화 예수금 (지금 잔액)' : '지금 잔액') + '</span><div class="amt-row"><input id="a-bal" class="inp" inputmode="' + (fcur ? 'decimal' : 'numeric') + '" value="' + (curInput ? (fcur ? numStr(curInput, 2) : won(curInput)) : '') + '" placeholder="0"><span class="unit">' + (fcur ? esc(f.currency) : '원') + '</span></div>' +
             '<small class="hint">' + (liability() ? '카드값처럼 나갈 돈이 있으면 적어 주세요. 자산 화면에는 빨간 마이너스로 보여요.' : '지금 통장·지갑에 있는 돈을 적으면, 앞으로 내역에 따라 자동으로 바뀌어요.') + '</small></label>';
+          if (f.group === 'invest') {
+            var fxCodes = CUR_PRESETS.map(function (c) { return c.code; });
+            h += '<div class="fld"><span>외화 예수금 (증권 계좌에 있는 달러 등)</span>' + f.fxList.map(function (x, i) {
+              return '<div class="amt-row fx-row"><select class="inp fx-cur">' + fxCodes.map(function (c) { return '<option value="' + c + '"' + (c === x.cur ? ' selected' : '') + '>' + c + ' ' + esc(curInfo(c).name) + '</option>'; }).join('') + '</select>' +
+                '<input class="inp fx-amt" inputmode="decimal" value="' + (x.amt ? numStr(x.amt, curInfo(x.cur).dec) : '') + '" placeholder="0"></div>';
+            }).join('') +
+              '<button class="link" data-act="fxAdd">＋ 다른 통화 추가</button>' +
+              '<small class="hint">증권 앱의 예수금(주문 가능 금액)에 나온 외화를 적어요. 원화로 바꿔 자산 합계에 더해요. 원화 예수금은 위 칸이에요.</small></div>';
+          }
           if (f.group === 'card') h += '<label class="fld"><span>한 달 실적 목표 (선택)</span><div class="amt-row"><input id="a-perf" class="inp" inputmode="numeric" value="' + (f.perfTarget ? won(f.perfTarget) : '') + '" placeholder="예: 300,000"><span class="unit">원</span></div>' +
             '<small class="hint">카드 혜택을 받기 위한 전월 실적 기준이에요. 자산 화면에서 이번 달 사용액과 비교해 보여줘요.</small></label>';
           h += '<label class="fld"><span>자동 인식 단어 (선택)</span><input id="a-keys" class="inp" value="' + esc(f.keys.join(', ')) + '" placeholder="예: 토스, 생활비">' +
@@ -2605,6 +2638,7 @@
           api.body.innerHTML = h;
           bindNumInput($('#a-bal', api.body), fcur ? 2 : 0, true);
           bindNumInput($('#a-perf', api.body), 0);
+          $$('.fx-amt', api.body).forEach(function (el) { bindNumInput(el, 2); });
           $('#a-group', api.body).onchange = function () {
             collect();
             var k = instKindOfName(f.inst);
@@ -2626,6 +2660,7 @@
             draw();
           },
           ckind: function (t) { collect(); f.cardKind = t.getAttribute('data-v'); draw(); },
+          fxAdd: function () { collect(); var used = f.fxList.map(function (x) { return x.cur; }); var next = ['USD', 'JPY', 'EUR', 'CNY', 'HKD'].filter(function (c) { return used.indexOf(c) < 0; })[0] || 'USD'; f.fxList.push({ cur: next, amt: 0 }); draw(); },
           del: function () {
             var used = DB.transactions.filter(function (t) { return t.accountId === acc.id || t.toAccountId === acc.id; }).length;
             if (used) { confirmBox('이 자산을 쓴 내역이 ' + used + '건 있어서 지울 수 없어요.\n대신 “숨기기”를 켜면 목록과 합계에서 빠져요.', '확인'); return; }
@@ -2647,6 +2682,16 @@
               cardKind: card ? (f.cardKind || 'credit') : undefined, payAccountId: card ? (f.payAccountId || '') : undefined,
               payDay: card && f.cardKind !== 'check' ? (f.payDay || 0) : 0, cutDay: card && f.cardKind !== 'check' && f.payDay > 0 ? f.cutDay : ''
             };
+            // 외화 예수금 (증권 계좌만)
+            var fxObj = {}, needRate = false;
+            if (f.group === 'invest') (f.fxList || []).forEach(function (x) {
+              if (!x.cur || !num(x.amt)) return;
+              fxObj[x.cur] = (fxObj[x.cur] || 0) + Math.round(num(x.amt) * 100) / 100;
+              ensureCurrency(x.cur);
+              if (!curRate(x.cur)) needRate = true;
+            });
+            extra.fx = Object.keys(fxObj).length ? fxObj : undefined;
+            if (needRate) setTimeout(function () { fetchRates(true).then(function () { render(); }); }, 300);
             if (isNew) {
               DB.accounts.push(Object.assign({ id: uid(), name: f.name, group: f.group, initial: target, keys: f.keys, perfTarget: f.perfTarget || 0, hidden: false, order: DB.accounts.length, memo: f.memo, currency: f.currency || 'KRW' }, extra));
             } else {
@@ -2657,6 +2702,7 @@
               a.name = f.name; a.group = f.group; a.keys = f.keys; a.perfTarget = f.group === 'card' ? (f.perfTarget || 0) : 0; a.memo = f.memo; a.hidden = !!f.hidden;
               Object.assign(a, extra);
               if (!card) { delete a.cardKind; delete a.payAccountId; delete a.bill; }
+              if (!extra.fx) delete a.fx;
             }
             save(); api.close(); render(); toast('저장했어요');
             if (after) after();
@@ -2820,6 +2866,22 @@
     if (!last || last.bal == null || last.balAcc !== a.id || Math.abs(last.bal - bal) < 1) return '';
     return '<div class="card warn-card small">문자에 찍힌 잔액은 <b>' + won(last.bal) + '원</b>인데 가계부 잔액은 ' + won(bal) + '원이에요. 빠진 내역이 있을 수 있어요.' +
       '<div class="btn-row"><button class="mini primary" data-act="fixBal" data-v="' + last.bal + '">문자 잔액으로 맞추기</button></div></div>';
+  }
+  /** 증권 계좌: 원화 예수금 + 외화 예수금 + 주식 */
+  function investBreakdownHtml(a, bal) {
+    var S = stocksSummary(a.id), fxs = fxCash(a);
+    var rows = [['원화 예수금', won(bal) + '원', '']];
+    fxs.forEach(function (x) {
+      rows.push([esc(curInfo(x.cur).name) + ' 예수금', fmtCur(x.amt, x.cur), curRate(x.cur) ? '≈ ' + won(x.amt * curRate(x.cur)) + '원 · ' + esc(rateLabel(x.cur)) : '환율이 없어요 (더보기 → 보조 화폐)']);
+    });
+    if (S.n) rows.push(['주식 평가 · ' + S.n + '종목', won(S.evalK) + '원', '<i class="' + plCls(S.plK) + '">' + (S.plK > 0 ? '+' : '') + won(S.plK) + '원 (' + pctText(S.pct) + ')</i>']);
+    var h = '<div class="card"><h3>💼 계좌 한눈에</h3>' + rows.map(function (r) {
+      return '<div class="bill-row"><span>' + r[0] + (r[2] ? '<small class="muted">' + r[2] + '</small>' : '') + '</span><b>' + r[1] + '</b></div>';
+    }).join('');
+    h += '<div class="bill-row total"><span><b>합계</b></span><b>' + won(accKrw(a, bal) + S.evalK) + '원</b></div>';
+    if (!fxs.length) h += '<small class="hint">달러 같은 외화 예수금이 있으면 <b>외화 예수금 넣기</b>로 적어 두세요. 원화로 바꿔 합계에 더해요.</small>';
+    h += '<div class="btn-row"><button class="btn" data-act="editFx">💵 ' + (fxs.length ? '예수금 고치기' : '외화 예수금 넣기') + '</button><button class="btn" data-act="openStocks">📈 보유 주식</button></div></div>';
+    return h;
   }
   function cardDetailHtml(a) {
     if (a.cardKind === 'check') {
@@ -3873,10 +3935,10 @@
       monRows.push([Pk.label, { v: Pk.start, t: 'date' }, { v: Pk.end, t: 'date' }, W(inc), W(exp), W(inc - exp), bt ? W(bt) : '', bt ? W(bt - exp) : '']);
     }
     var bal = computeBalances(), now = new Date();
-    var accRows = [['종류', '이름', '은행·카드사', '번호', '통화', '잔액', '원화 환산', '카드 종류', '결제일', '결제·연결 계좌', '카드 실적 목표', '이번 달 실적', '자동 인식 단어', '메모', '숨김']];
+    var accRows = [['종류', '이름', '은행·카드사', '번호', '통화', '잔액', '외화 예수금', '원화 환산', '카드 종류', '결제일', '결제·연결 계좌', '카드 실적 목표', '이번 달 실적', '자동 인식 단어', '메모', '숨김']];
     sortedAccounts(true).forEach(function (a) {
       var b = bal[a.id] || 0, foreign = a.currency && a.currency !== 'KRW', card = a.group === 'card';
-      accRows.push([groupOf(a.group).name, a.name, a.inst || '', a.num || '', a.currency || 'KRW', foreign ? D(b) : W(b), W(accKrw(a, b)),
+      accRows.push([groupOf(a.group).name, a.name, a.inst || '', a.num || '', a.currency || 'KRW', foreign ? D(b) : W(b), fxCash(a).map(function (x) { return fmtCur(x.amt, x.cur); }).join(', '), W(accKrw(a, b)),
         card ? (a.cardKind === 'check' ? '체크' : '신용') : '', card && a.payDay ? a.payDay + '일' : '', card && accById(a.payAccountId) ? accName(a.payAccountId) : '',
         a.perfTarget ? W(a.perfTarget) : '', card ? W(cardUsage(a.id, now.getFullYear(), now.getMonth() + 1)) : '', a.keys.join(', '), a.memo || '', a.hidden ? '숨김' : '']);
     });
@@ -3893,7 +3955,7 @@
       { name: '내역', rows: txRows, widths: [11, 7, 6, 11, 11, 12, 14, 14, 26, 6, 10] },
       { name: '분류별 합계', rows: catRows, widths: [8, 14, 14, 14] },
       { name: '월별 합계', rows: monRows, widths: [12, 11, 11, 13, 13, 13, 13, 13] },
-      { name: '자산', rows: accRows, widths: [9, 18, 12, 18, 6, 14, 14, 7, 7, 14, 13, 13, 18, 16, 6] },
+      { name: '자산', rows: accRows, widths: [9, 18, 12, 18, 6, 14, 16, 14, 7, 7, 14, 13, 13, 18, 16, 6] },
       { name: '예산', rows: budRows, widths: [14, 13, 14, 14, 13] }
     ];
     if (DB.stocks.length) {
@@ -4224,6 +4286,10 @@
     if (kind === 'stocks') return O.stocks(rows).map(function (x) { return { on: true, name: x.name, code: x.code, qty: x.qty, avg: x.avg, cur: x.cur }; });
     if (kind === 'accounts') return O.accounts(rows).map(function (x) {
       var m = x.total ? { id: '', sure: true } : matchOcrAccount(x);
+      if (!x.total && (!m.id || !m.sure) && /예수금|주문\s*가능|외화|달러|USD|원화|현금/.test(x.name)) {
+        var pa = ocrPageAccount(page, 'invest');
+        if (pa) m = { id: pa, sure: true };
+      }
       return { on: !x.total, name: x.name, amount: x.amount, cur: x.cur, target: m.id || 'new', unsure: !!m.id && !m.sure, group: guessGroup(x.name), tail: x.tail, num: x.num || '' };
     });
     var defAcc = ocrPageAccount(page, 'pay') || (accById(DB.settings.lastAcc.expense) && DB.settings.lastAcc.expense) || '';
@@ -4258,6 +4324,7 @@
       h += '<div class="row2"><input class="inp"' + I('name') + ' value="' + esc(it.name) + '" placeholder="이름"><input class="inp" inputmode="decimal" data-dec="2" data-neg="1"' + I('amount') + ' value="' + numStr(it.amount, 2) + '" placeholder="잔액"></div>' +
         (it.num ? '<small class="muted">계좌번호 ' + esc(it.num) + (it.target !== 'new' && accById(it.target) ? ' → ‘' + esc(accDisp(accById(it.target))) + '’' : '') + '</small>' : '') +
         (it.unsure ? '<small class="hint pc-note">같은 은행 계좌가 여러 개예요. 맞는 계좌인지 확인해 주세요</small>' : '') +
+        (it.target !== 'new' && accById(it.target) && it.cur && it.cur !== 'KRW' && it.cur !== (accById(it.target).currency || 'KRW') ? '<small class="hint pc-note">' + esc(it.cur) + ' 금액이라 이 계좌의 외화 예수금으로 넣어요</small>' : '') +
         '<div class="row2"><select class="inp"' + I('target') + '><option value="new"' + (it.target === 'new' ? ' selected' : '') + '>＋ 새 자산으로 추가</option>' +
         sortedAccounts(true).map(function (a) { return '<option value="' + a.id + '"' + (a.id === it.target ? ' selected' : '') + '>' + groupOf(a.group).icon + ' ' + esc(accDisp(a)) + (a.currency && a.currency !== 'KRW' ? ' (' + a.currency + ')' : '') + ' 잔액 바꾸기</option>'; }).join('') + '</select>' +
         (it.target === 'new' ? '<select class="inp"' + I('group') + '>' + GROUPS.map(function (g) { return '<option value="' + g.id + '"' + (g.id === it.group ? ' selected' : '') + '>' + g.icon + ' ' + g.name + '</option>'; }).join('') + '</select>' : '<span></span>') + '</div>' +
@@ -4400,6 +4467,14 @@
         } else {
           var a = accById(it.target);
           if (!a) return;
+          // 원화 계좌에 달러 줄을 넣으면: 외화 예수금으로 (잔액은 그대로)
+          if (it.cur && it.cur !== 'KRW' && it.cur !== (a.currency || 'KRW')) {
+            a.fx = a.fx && typeof a.fx === 'object' ? a.fx : {};
+            a.fx[it.cur] = Math.round(amt * 100) / 100;
+            ensureCurrency(it.cur);
+            n++;
+            return;
+          }
           var target = groupOf(a.group).liability ? -Math.abs(amt) : amt;
           a.initial = (Number(a.initial) || 0) + (target - (bal[a.id] || 0));
           // 캡쳐에 보인 번호를 배워 둬요 (다음부터 이 번호는 이 계좌)
@@ -4412,6 +4487,7 @@
       if (!n) { toast('이름과 잔액을 확인해 주세요'); return 0; }
       toast('자산 ' + n + '개를 넣었어요');
       refreshSuggestions();
+      if (DB.accounts.some(fxNoRate)) fetchRates(true).then(function () { render(); });
     } else {
       items.forEach(function (it) {
         if (!it.name || !(it.amount > 0)) return;
