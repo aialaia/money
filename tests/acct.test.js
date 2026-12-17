@@ -80,7 +80,8 @@ eq('종류 짐작: 주택청약', A.guessAccType('KB 주택청약종합저축', 
 eq('종류 짐작: 청년도약계좌', A.guessAccType('청년도약계좌', 'bank'), '청년도약계좌');
 eq('종류 짐작: 월급통장 = 입출금', A.guessAccType('월급통장', 'bank'), '입출금');
 eq('종류 짐작: 은행 이름만 있으면 입출금', A.guessAccType('토스뱅크', 'bank'), '입출금');
-eq('종류 짐작: 적금 / 정기예금', [A.guessAccType('자유적금', 'saving'), A.guessAccType('정기예금 12개월', 'saving')], ['적금', '정기예금']);
+eq('종류 짐작: 자유적금 / 적금 / 정기예금', [A.guessAccType('토스뱅크 자유적금', 'saving'), A.guessAccType('26주적금', 'saving'), A.guessAccType('정기예금 12개월', 'saving')], ['자유적금', '적금', '정기예금']);
+eq('종류 짐작: 주머니', [A.guessAccType('세이프박스', 'bank'), A.guessAccType('비상금', 'saving'), A.guessAccType('저금통', 'saving')], ['세이프박스', '비상금', '저금통']);
 eq('종류 짐작: 보통예금은 입출금', A.guessAccType('저축예금', 'bank'), '입출금');
 eq('종류 짐작: 대출', [A.guessAccType('전세대출', 'loan'), A.guessAccType('마이너스통장', 'loan'), A.guessAccType('KB 직장인 신용대출', 'loan')], ['전세자금대출', '마이너스통장', '신용대출']);
 eq('종류 짐작: 모르면 빈칸', A.guessAccType('KB국민은행', 'loan'), '');
@@ -90,15 +91,21 @@ eq('같은 은행 안 순서', ['주택청약', '입출금', '전세자금대출
 // ---------- 대출 ----------
 eq('남은 달', [A.monthsLeft('2027-12-10', '2026-12-17'), A.monthsLeft('', '2026-12-17'), A.monthsLeft('2026-12-01', '2026-12-17')], [12, 0, 1]);
 eq('이자만: 2억 4.2% → 매달 70만', A.loanPlan({ rate: 4.2, repay: 'interest' }, 200000000, '2026-12-17'),
-  { debt: 200000000, interest: 700000, principal: 0, total: 700000, months: 0, needMat: false, exact: false });
+  { debt: 200000000, interest: 700000, principal: 0, total: 700000, months: 0, needMat: false, exact: false, days: 0, due: '' });
 eq('이자만: 은행이 알려 준 금액', A.loanPlan({ rate: 4.2, repay: 'interest', monthly: 695000 }, 200000000, '2026-12-17').total, 695000);
 eq('원리금 균등: 1,200만 6% 12개월', A.loanPlan({ rate: 6, repay: 'annuity', maturity: '2027-12-17' }, 12000000, '2026-12-17'),
-  { debt: 12000000, interest: 60000, principal: 972797, total: 1032797, months: 12, needMat: false, exact: false });
+  { debt: 12000000, interest: 60000, principal: 972797, total: 1032797, months: 12, needMat: false, exact: false, days: 0, due: '' });
 eq('원금 균등: 1,200만 6% 12개월', A.loanPlan({ rate: 6, repay: 'equal', maturity: '2027-12-17' }, 12000000, '2026-12-17').total, 1060000);
 eq('원리금: 매달 금액을 적으면 원금 = 금액 − 이자', A.loanPlan({ rate: 6, repay: 'annuity', monthly: 500000 }, 12000000, '2026-12-17'),
-  { debt: 12000000, interest: 60000, principal: 440000, total: 500000, months: 0, needMat: false, exact: true });
+  { debt: 12000000, interest: 60000, principal: 440000, total: 500000, months: 0, needMat: false, exact: true, days: 0, due: '' });
 eq('원리금: 만기도 금액도 모르면 이자만', A.loanPlan({ rate: 6, repay: 'annuity' }, 12000000, '2026-12-17').needMat, true);
 eq('마지막 달: 원금은 남은 만큼만', A.loanPlan({ rate: 0, repay: 'equal', maturity: '2027-01-10' }, 300000, '2026-12-17').principal, 300000);
+// 실제 일수: 2억 4.2%, 매달 15일
+const jl = { rate: 4.2, day: 15 };
+eq('일수: 이번 달(11/15~12/15, 30일)', [A.loanPlan(jl, 200000000, '2026-12-17').days, A.loanPlan(jl, 200000000, '2026-12-17').interest, A.loanPlan(jl, 200000000, '2026-12-17').due], [30, 690411, '2026-12-15']);
+eq('일수: 이번 달 냈으면 다음 달(12/15~1/15, 31일)', [A.loanPlan(Object.assign({ paidNow: true }, jl), 200000000, '2026-12-17').days, A.loanPlan(Object.assign({ paidNow: true }, jl), 200000000, '2026-12-17').interest], [31, 713425]);
+eq('일수: 3월은 2월이라 28일', [A.loanPlan(jl, 200000000, '2026-12-17', '2027-03-15').days, A.loanPlan(jl, 200000000, '2026-12-17', '2027-03-15').interest], [28, 644384]);
+eq('일수: 원리금 균등은 내는 돈이 같고 이자·원금 몫만 달라요', [A.loanPlan({ rate: 6, day: 25, repay: 'annuity', maturity: '2027-12-25' }, 12000000, '2026-12-17', '2027-03-25').total, A.loanPlan({ rate: 6, day: 25, repay: 'annuity', maturity: '2027-12-25' }, 12000000, '2026-12-17', '2027-03-25').interest], [1032797, 55233]);
 eq('이자일 (말일 넘으면 말일)', [A.loanDue({ day: 31 }, 2027, 2), A.loanDue({ day: 15 }, 2026, 12)], ['2027-02-28', '2026-12-15']);
 
 console.log(fail ? `\n${fail}개 실패` : '\n모두 통과');

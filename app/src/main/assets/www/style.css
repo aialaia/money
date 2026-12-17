@@ -515,3 +515,37 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .pk-card .kv.total { border-bottom: 0; }
 .pk-card .kv.total b { font-size: 15px; }
 .pk-card .btn-row { margin: 10px 0 0; }
+.pc-acc { display: block; }
+.pc-acc small { display: block; font-size: 11px; color: var(--sub); margin: 0 2px 2px; }
+.view-tools { display: flex; justify-content: flex-end; margin: -4px 2px 8px; }
+.view-tools .link { font-size: 13px; padding: 2px 0; }
+.grp-edit { margin-left: 6px; font-size: 11.5px; padding: 2px 8px; vertical-align: 1px; }
+/* 순서 바꾸기 · 은행 정리 */
+.ord-card { padding: 10px 12px; }
+.ord-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 0 6px; border-bottom: 1px solid var(--line); }
+.ord-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.ord-row:last-child { border-bottom: 0; }
+.ord-row.pocket { padding-left: 14px; }
+.ord-name small { display: block; font-size: 11px; color: var(--sub); }
+.ord-btns { display: flex; gap: 4px; flex: none; }
+.ord-btns .mini { min-width: 34px; }
+.ord-btns .mini[disabled] { opacity: .3; }
+.mini.danger { color: var(--exp); }
+.org-h { font-size: 15px; margin: 14px 2px 8px; }
+.org-card { padding: 10px; }
+.org-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.org-row .inp { min-width: 0; flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
+.org-row .org-amt { flex: 0 0 112px; text-align: right; }
+.org-row.pk { padding-left: 4px; }
+.pk-mark { color: var(--sub); flex: none; }
+.org-add { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 4px 0 2px; }
+.org-add .muted { font-size: 12px; margin-right: 2px; }
+.org-sum { display: flex; justify-content: space-between; font-size: 13px; color: var(--sub); padding: 8px 2px 2px; border-top: 1px dashed var(--line); margin-top: 6px; }
+.org-sum b { color: var(--text); }
+.small-link { font-size: 12px; color: var(--exp); padding: 6px 0 0; }
+.org-pk { margin: 0 0 8px 4px; }
+.org-pk .org-row { margin-bottom: 4px; }
+.org-type { padding-left: 18px; }
+.org-type select.inp { width: auto; min-width: 130px; padding: 6px 28px 6px 10px; font-size: 13px; }
+.org-pk.sv { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-left: 0; }
+.org-pk.sv .org-type { padding-left: 0; }
