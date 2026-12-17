@@ -3353,7 +3353,8 @@
     if (isKrCode(st.code)) return quoteKR(st.code);
     var t = String(st.code || '').toUpperCase();
     var chain = yahooQuote(t);
-    (st.rcode ? [st.rcode] : []).concat([t + '.O', t + '.N', t + '.K']).forEach(function (rc) {
+    // 네이버 해외 종목 코드: 나스닥 .O, 뉴욕 .N, ETF가 많은 NYSE Arca(아멕스)는 .K·.P 또는 그대로
+    (st.rcode ? [st.rcode] : []).concat([t, t + '.O', t + '.N', t + '.K', t + '.P']).filter(function (x, i, a) { return a.indexOf(x) === i; }).forEach(function (rc) {
       chain = chain.catch(function () { return naverWorld(rc); });
     });
     return chain;
