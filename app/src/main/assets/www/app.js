@@ -488,11 +488,10 @@
   function catOptions(kind, sel) {
     var h = '<option value="">미분류</option>';
     topCats(kind).forEach(function (t) {
-      var subs = subCats(t.id);
-      h += '<optgroup label="' + (t.icon || '') + ' ' + esc(t.name) + '">' +
-        '<option value="' + t.id + '"' + (t.id === sel ? ' selected' : '') + '>' + esc(t.name) + (subs.length ? ' (전체)' : '') + '</option>' +
-        subs.map(function (s) { return '<option value="' + s.id + '"' + (s.id === sel ? ' selected' : '') + '>' + esc(t.name) + ' · ' + esc(s.name) + '</option>'; }).join('') +
-        '</optgroup>';
+      var subs = subCats(t.id), label = (t.icon ? t.icon + ' ' : '') + esc(t.name);
+      // 소분류가 없으면 '🍚 식비' 한 줄만, 있을 때만 그 아래에 '└ 소분류'를 붙여요
+      h += '<option value="' + t.id + '"' + (t.id === sel ? ' selected' : '') + '>' + label + '</option>' +
+        subs.map(function (s) { return '<option value="' + s.id + '"' + (s.id === sel ? ' selected' : '') + '>　└ ' + esc(s.name) + '</option>'; }).join('');
     });
     return h;
   }
