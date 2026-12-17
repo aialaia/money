@@ -35,6 +35,9 @@ public final class FinFilter {
                     + "|kbstar|kbcard|kbank|shinhan|shcard|woori|nonghyup|nh\\.smart|nhallone|kakaobank|kakaopay|viva\\.republica"
                     + "|hanabank|hanacard|hanaskcard|ibk|samsungcard|hyundaicard|lottecard|bccard|miraeasset|citibank|standardchartered"
                     + "|epost|kfcc|cu\\.mobile|suhyup|toss", Pattern.CASE_INSENSITIVE);
+    /** 통장 안 주머니 (카카오뱅크 세이프박스·저금통, 토스 나눠모으기 등) */
+    private static final Pattern POCKET = Pattern.compile("세이프\\s*박스|저금통|나눠\\s*모으기|모으기\\s*통장|비상금\\s*통장|주머니");
+    private static final Pattern POCKET_MOVE = Pattern.compile("옮겼|옮김|이동|모았|모였|채웠|꺼내|꺼냈|뺐|넣었");
     private static final Pattern AD = Pattern.compile("\\(광고\\)|\\[광고\\]");
     private static final Pattern OTP = Pattern.compile("인증\\s*번호|인증\\s*코드|OTP|본인\\s*확인");
 
@@ -55,7 +58,9 @@ public final class FinFilter {
         if (text == null || text.length() < 4) return false;
         if (AD.matcher(text).find()) return false;
         if (OTP.matcher(text).find() && !text.contains("원")) return false;
-        return MONEY.matcher(text).find() && TX.matcher(text).find();
+        if (!MONEY.matcher(text).find()) return false;
+        // 통장 안 주머니(세이프박스·저금통·나눠모으기)로 옮긴 돈도 담아요
+        return TX.matcher(text).find() || (POCKET.matcher(text).find() && POCKET_MOVE.matcher(text).find());
     }
 
     /** 글 내용만 볼 때: 금액 + 입출금 말 + 금융기관 이름이 모두 있어야 해요 */

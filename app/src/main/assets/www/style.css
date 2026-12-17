@@ -506,3 +506,12 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .net-loan { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--sub); }
 .net-loan small { font-size: 11px; }
 .net-loan .link { font-size: 12.5px; padding: 0; }
+.acc.pocket { padding-left: 16px; }
+.acc .pk { font-style: normal; color: var(--sub); margin-right: 4px; font-weight: 400; }
+.pk-card .kv { display: flex; justify-content: space-between; gap: 10px; padding: 8px 2px; border-bottom: 1px dashed var(--line); font-size: 14px; width: 100%; text-align: left; }
+.pk-card .kv span { color: var(--sub); }
+.pk-card .kv-btn span { color: var(--text); }
+.pk-card .kv b { font-weight: 600; }
+.pk-card .kv.total { border-bottom: 0; }
+.pk-card .kv.total b { font-size: 15px; }
+.pk-card .btn-row { margin: 10px 0 0; }

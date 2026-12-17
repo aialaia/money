@@ -546,7 +546,21 @@
     return s;
   }
   /** 이름 + 번호 끝자리 (같은 은행 계좌 구별용) */
-  function accDisp(a) { var n = AL.shortNum(a.num); return a.name + (n ? ' ··' + n : ''); }
+  function accDisp(a) { var n = AL.shortNum(a.num), pa = parentOf(a); return (pa ? pa.name + ' › ' : '') + a.name + (n ? ' ··' + n : ''); }
+  /** 통장 안 주머니(토스 나눠모으기·카카오뱅크 세이프박스 등)면 그 통장 (한 단계만) */
+  function parentOf(a) { var p = a && a.parentId ? accById(a.parentId) : null; return p && !p.parentId && p.id !== a.id ? p : null; }
+  function pocketsOf(a, withHidden) { return DB.accounts.filter(function (x) { return x.parentId === a.id && x.id !== a.id && (withHidden || !x.hidden); }); }
+  /** 목록에서 주머니를 그 통장 바로 아래로 */
+  function nestPockets(list) {
+    var ids = {}, kids = {}, top = [], out = [];
+    list.forEach(function (a) { ids[a.id] = 1; });
+    list.forEach(function (a) { var pa = parentOf(a); if (pa && ids[pa.id]) (kids[pa.id] = kids[pa.id] || []).push(a); else top.push(a); });
+    top.forEach(function (a) {
+      out.push(a);
+      (kids[a.id] || []).sort(function (x, y) { return AL.typeRank(accType(x)) - AL.typeRank(accType(y)) || (x.order || 0) - (y.order || 0); }).forEach(function (k) { out.push(k); });
+    });
+    return out;
+  }
   /** 계좌 종류 (직접 고른 것, 없으면 이름으로 짐작): 입출금·주택청약·청년도약계좌·전세자금대출… */
   function accType(a) { return (a && (a.atype || AL.guessAccType(a.name, a.group))) || ''; }
   function isLoan(a) { return !!a && a.group === 'loan'; }
@@ -732,6 +746,8 @@
       else if (q.kind && q.kind !== 'card' && a.group === 'card') s -= 2;
       // 같은 은행 대출은 '대출·이자' 글이 있을 때만 (보통 출금이 대출로 가지 않게)
       if (a.group === 'loan' && ns < 2 && !LOAN_WORD.test(q.text || '')) s -= 3;
+      // 통장 안 주머니는 문자에 그 이름이 있을 때만
+      if (a.parentId && ns < 2 && !(text && normKey(a.name).length >= 2 && text.indexOf(normKey(a.name)) >= 0)) s -= 4;
       if (s > 0) scored.push({ a: a, s: s, ns: ns });
     });
     // 직접 골라서 배운 것 (번호가 다르다고 나오지 않을 때만)
@@ -784,6 +800,15 @@
     var own = mi.id;
     s.accountId = own;
     s.unsure = !!own && !mi.sure;
+    // 통장 ↔ 주머니(세이프박스·나눠모으기·저금통)로 옮긴 돈 → 이체
+    if (p.pocket) {
+      var pf = pocketFor(p, own, flatText);
+      if (pf) {
+        var ppa = parentOf(pf.a), inn = p.pocket.dir !== 'out';
+        return { type: 'transfer', amount: p.amount || 0, cancel: false, date: s.date, time: s.time, accountId: inn ? ppa.id : pf.a.id, toAccountId: inn ? pf.a.id : ppa.id,
+          categoryId: '', memo: pf.a.name + (inn ? ' 채우기' : ' 꺼내기'), side: 'from', months: 1, unsure: !pf.sure };
+      }
+    }
     // 대출 이자·원리금 출금 → 이자(지출) + 원금(대출 갚기)으로 나눠요
     var ln = loanForSms(p, own, flatText);
     if (ln) {
@@ -883,6 +908,8 @@
       var p = window.FinParser.parse(it.body, it.ts, label);
       if (seen[p.hash]) { remove.push(it.id); return; }
       if (p.ignore) { remove.push(it.id); markSeen(p.hash); dirty = true; return; }
+      // 주머니로 옮긴 알림인데 그런 주머니가 없으면 담지 않아요
+      if (p.pocket && !p.pocketTx && !hasPocketFor(p)) { remove.push(it.id); markSeen(p.hash); dirty = true; return; }
       var twin = items.filter(function (x) {
         return p.amount > 0 && x.p.amount === p.amount && x.p.date === p.date && x.p.time && x.p.time === p.time &&
           x.p.type === p.type && (x.p.merchant === p.merchant || (x.p.inst && x.p.inst === p.inst));
@@ -1664,6 +1691,8 @@
       // 같은 은행 계좌끼리 붙여서, 그 안에서는 종류 순서로
       list.forEach(function (a, i) { var k = a.inst || ('~' + a.id); if (gi[k] == null) gi[k] = i; });
       list.sort(function (x, y) { return gi[x.inst || ('~' + x.id)] - gi[y.inst || ('~' + y.id)] || AL.typeRank(accType(x)) - AL.typeRank(accType(y)); });
+      list = nestPockets(list);
+      var inG = {}; list.forEach(function (x) { inG[x.id] = 1; });
       var cnt = {}; list.forEach(function (a) { if (a.inst) cnt[a.inst] = (cnt[a.inst] || 0) + 1; });
       var sub = 0; list.forEach(function (a) { if (!a.hidden) sub += accKrw(a, bal[a.id] || 0); });
       h += '<div class="card grp"><div class="grp-head"><span>' + g.icon + ' ' + g.name + '</span><span class="' + (sub < 0 ? 'exp' : '') + '">' + won(sub) + '</span></div>';
@@ -1671,7 +1700,8 @@
       list.forEach(function (a) {
         if (a.inst && cnt[a.inst] > 1 && lastInst !== a.inst) h += '<div class="inst-h">' + esc(a.inst) + ' · ' + cnt[a.inst] + '개</div>';
         lastInst = a.inst || null;
-        h += accRowHtml(a, bal[a.id] || 0, { showInst: a.inst && cnt[a.inst] < 2, indent: a.inst && cnt[a.inst] > 1 });
+        var pa = parentOf(a);
+        h += accRowHtml(a, bal[a.id] || 0, { bal: bal, showInst: a.inst && cnt[a.inst] < 2, indent: a.inst && cnt[a.inst] > 1, nested: !!(pa && inG[pa.id]) });
       });
       h += '</div>';
     });
@@ -1684,12 +1714,18 @@
     o = o || {};
     var now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, prev = nextYM(y, m, -1);
     var stS = a.group === 'invest' ? stocksSummary(a.id) : null, sn = AL.shortNum(a.num), ty = accType(a);
-    var showTy = ty && normKey(a.name).indexOf(normKey(ty)) < 0;
-    var subLine = [o.showInst && a.inst && normKey(a.inst) !== normKey(a.name) ? esc(a.inst) : '', sn ? '··' + esc(sn) : ''].filter(Boolean).join(' ');
-    var h = '<button class="acc' + (a.hidden ? ' hidden-acc' : '') + (o.indent ? ' in-inst' : '') + '" data-act="accDetail" data-id="' + a.id + '"><span class="acc-name">' + esc(a.name) + (a.hidden ? ' <small>(숨김)</small>' : '') +
+    var showTy = ty && normKey(a.name).indexOf(normKey(ty)) < 0, pa = parentOf(a), pks = pa ? [] : pocketsOf(a);
+    var subLine = [o.showInst && a.inst && normKey(a.inst) !== normKey(a.name) ? esc(a.inst) : '', pa && !o.nested ? '‘' + esc(pa.name) + '’ 안' : '', sn ? '··' + esc(sn) : ''].filter(Boolean).join(' ');
+    var pkLine = '';
+    if (pks.length) {
+      var bm = o.bal || computeBalances(), tot = accKrw(a, b);
+      pks.forEach(function (x) { tot += accKrw(x, bm[x.id] || 0); });
+      pkLine = '<small class="acc-sub">주머니 ' + pks.length + '개 포함 <b>' + won(tot) + '원</b></small>';
+    }
+    var h = '<button class="acc' + (a.hidden ? ' hidden-acc' : '') + (o.indent ? ' in-inst' : '') + (o.nested ? ' pocket' : '') + '" data-act="accDetail" data-id="' + a.id + '"><span class="acc-name">' + (o.nested ? '<i class="pk">└</i>' : '') + esc(a.name) + (a.hidden ? ' <small>(숨김)</small>' : '') +
       (showTy || subLine ? '<small class="acc-sub">' + (showTy ? '<i class="acc-type g-' + a.group + '">' + esc(ty) + '</i>' : '') + subLine + '</small>' : '') +
       (a.group === 'card' ? '<small class="acc-sub">' + cardLineHtml(a) + '</small>' : '') +
-      (isLoan(a) ? '<small class="acc-sub">' + loanLineHtml(a, b) + '</small>' : '') +
+      (isLoan(a) ? '<small class="acc-sub">' + loanLineHtml(a, b) + '</small>' : '') + pkLine +
       (stS && stS.n ? '<small class="acc-sub">주식 ' + won(stS.evalK) + ' <i class="' + plCls(stS.plK) + '">' + pctText(stS.pct) + '</i></small>' : '') + '</span>' +
       '<span class="acc-bal ' + (b < 0 ? 'exp' : '') + '">' + accBalHtml(a, b) + '</span></button>';
     if (a.group === 'card' && a.perfTarget > 0) {
@@ -1722,6 +1758,8 @@
       bk.items.sort(function (x, y) {
         return (groupOf(x.group).liability ? 1 : 0) - (groupOf(y.group).liability ? 1 : 0) || AL.typeRank(accType(x)) - AL.typeRank(accType(y)) || gIdx(x.group) - gIdx(y.group);
       });
+      bk.items = nestPockets(bk.items);
+      var inL = {}; bk.items.forEach(function (x) { inL[x.id] = 1; });
       var plus = 0, minus = 0, lmin = 0, withL = !!DB.settings.netWithLoans;
       bk.items.forEach(function (a) { if (a.hidden) return; var v = accKrw(a, bal[a.id] || 0); if (isLoan(a)) lmin += v; else if (groupOf(a.group).liability) minus += v; else plus += v; });
       var only = !plus && !minus;   // 대출만 있는 은행은 대출 금액 그대로
@@ -1731,10 +1769,21 @@
         '<span class="' + (tot < 0 ? 'exp' : '') + '">' + won(tot) + '</span></div>';
       if (plus && minus) h += '<div class="grp-split"><span>자산 ' + won(plus) + '</span><span class="exp">카드값 ' + won(minus) + '</span></div>';
       if (lmin && !only) h += '<div class="grp-split"><span>' + (withL ? '대출 포함 합계' : '합계에서 대출은 빼고 봐요') + '</span><span class="exp">대출 ' + won(lmin) + '</span></div>';
-      bk.items.forEach(function (a) { h += accRowHtml(a, bal[a.id] || 0, {}); });
+      bk.items.forEach(function (a) { var pa = parentOf(a); h += accRowHtml(a, bal[a.id] || 0, { bal: bal, nested: !!(pa && inL[pa.id]) }); });
       h += '</div>';
     });
     return h;
+  }
+  /** 통장 상세: 안에 있는 주머니와 전체 합계 */
+  function pocketsCardHtml(a) {
+    var bm = computeBalances(), own = bm[a.id] || 0, sum = accKrw(a, own);
+    var rows = pocketsOf(a).sort(function (x, y) { return AL.typeRank(accType(x)) - AL.typeRank(accType(y)); }).map(function (x) {
+      var v = bm[x.id] || 0, ty = accType(x);
+      sum += accKrw(x, v);
+      return '<button class="kv kv-btn" data-act="openPocket" data-id="' + x.id + '"><span>└ ' + esc(x.name) + (ty && normKey(x.name).indexOf(normKey(ty)) < 0 ? ' <i class="acc-type g-' + x.group + '">' + esc(ty) + '</i>' : '') + '</span><b>' + accBalHtml(x, v) + ' ›</b></button>';
+    });
+    return '<div class="card pk-card"><div class="kv"><span>통장에 바로 있는 돈</span><b>' + won(own) + '</b></div>' + rows.join('') +
+      '<div class="kv total"><span>주머니까지 합친 전체</span><b>' + won(sum) + '원</b></div></div>';
   }
   /** 대출 한 줄 설명: 연 4.5% · 매달 15일 · 이자 약 123,000원 */
   function loanLineHtml(a, b) {
@@ -2655,9 +2704,14 @@
           h += smsBalanceHint(a, bal);
           if (a.group === 'invest') h += investBreakdownHtml(a, bal);
           if (isLoan(a)) h += loanDetailHtml(a, bal);
+          var paD = parentOf(a);
+          if (paD) h += '<div class="card pk-card"><div class="kv"><span>‘' + esc(paD.name) + '’ 안 주머니</span><b>' + esc(accType(a) || '주머니') + '</b></div>' +
+            '<div class="btn-row"><button class="btn" data-act="pkIn">⇄ 통장에서 채우기</button><button class="btn" data-act="pkOut">통장으로 꺼내기</button></div></div>';
+          else if (pocketsOf(a).length) h += pocketsCardHtml(a);
           if (a.group === 'card') h += cardDetailHtml(a);
           else if (!groupOf(a.group).liability) h += accFlowsHtml(a);
           h += '<div class="btn-row"><button class="btn" data-act="edit">✏️ 자산 수정</button><button class="btn" data-act="add">＋ 이 자산으로 기록</button></div>';
+          if (a.group === 'bank' && !paD && !a.hidden) h += '<button class="link center" data-act="addPocket">＋ 이 통장 안 주머니 추가 (세이프박스·나눠모으기·저금통)</button>';
           if (a.inst && a.group !== 'cash') h += '<button class="link center" data-act="sameInst">＋ ' + esc(a.inst) + ' ' + (a.group === 'card' ? '카드' : '계좌') + ' 하나 더 추가</button>';
           h += '<div class="card list">' + (list.length ? list.slice(0, 300).map(function (t) { return '<div class="sdate">' + t.date + '</div>' + txRowHtml(t, a.id); }).join('') : '<div class="empty small">아직 내역이 없어요</div>') + '</div>';
           api.body.innerHTML = h;
@@ -2668,6 +2722,10 @@
           editFx: function () { openAccountForm(a, draw); },
           openStocks: function () { openStocksSheet(); },
           loanPay: function () { openLoanPayForm(a, draw); },
+          openPocket: function (t) { openAccountDetail(t.getAttribute('data-id')); },
+          addPocket: function () { openAccountForm(null, draw, { parentId: a.id, inst: a.inst || '', group: 'saving' }); },
+          pkIn: function () { var pa = parentOf(a); if (pa) openTxForm(null, { type: 'transfer', accountId: pa.id, toAccountId: a.id, memo: a.name + ' 채우기' }); },
+          pkOut: function () { var pa = parentOf(a); if (pa) openTxForm(null, { type: 'transfer', accountId: a.id, toAccountId: pa.id, memo: a.name + ' 꺼내기' }); },
           loanMore: function () { openTxForm(null, { type: 'transfer', accountId: accById(loanOf(a).payAcc) ? loanOf(a).payAcc : '', toAccountId: a.id, memo: a.name + ' 원금 상환' }); },
           editTx: function (t) { var tx = DB.transactions.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0]; if (tx) openTxForm(tx); },
           sameInst: function () { openAccountForm(null, draw, { inst: a.inst, group: a.group, cardKind: a.cardKind || 'credit', payAccountId: a.group === 'card' ? (a.payAccountId || '') : '', payDay: a.group === 'card' ? (a.payDay || 0) : 0 }); },
@@ -2717,6 +2775,7 @@
     var bal = acc ? (computeBalances()[acc.id] || 0) : 0;
     var f = acc ? Object.assign({}, acc, { keys: acc.keys.slice() }) : Object.assign({ name: '', group: 'bank', keys: [], perfTarget: 0, memo: '', hidden: false, currency: 'KRW', inst: '', num: '', cardKind: 'credit', payAccountId: '', payDay: 0, cutDay: '', atype: '' }, preset || {});
     f.atype = f.atype || '';
+    f.parentId = f.parentId || '';
     f.loan = loanOf(acc || f);
     if (!f.currency) f.currency = 'KRW';
     if (!f.cardKind) f.cardKind = 'credit';
@@ -2743,6 +2802,7 @@
           var ac = $('#a-cut', b); if (ac) f.cutDay = ac.value === '' ? '' : parseInt(ac.value, 10);
           // 칩으로 고른 종류는 칸에 안 보여요 (칸은 직접 입력용)
           var at = $('#a-type', b); if (at && (at.value.trim() || !isTypeChip(f.atype))) f.atype = at.value.trim();
+          var apr = $('#a-parent', b); if (apr) f.parentId = apr.value;
           var lr = $('#l-rate', b);
           if (lr) {
             var L = f.loan;
@@ -2760,7 +2820,14 @@
           var cu = $('#a-cur', b); if (cu) f.currency = cu.value;
         }
         function curType() { return f.atype || AL.guessAccType(f.name, f.group); }
-        function isTypeChip(t) { return !!t && ['bank', 'saving', 'invest', 'loan'].some(function (g) { return AL.ACC_TYPES[g].indexOf(t) >= 0; }); }
+        function isTypeChip(t) { return !!t && (['bank', 'saving', 'invest', 'loan'].some(function (g) { return AL.ACC_TYPES[g].indexOf(t) >= 0; }) || AL.POCKET_TYPES.some(function (x) { return x[0] === t; })); }
+        /** 주머니를 넣을 수 있는 통장 (은행 통장, 주머니가 아닌 것) */
+        function parentChoices() {
+          if ((f.group !== 'bank' && f.group !== 'saving') || (acc && pocketsOf(acc, true).length)) return [];
+          var list = DB.accounts.filter(function (x) { return !x.hidden && x.group === 'bank' && !x.parentId && (!acc || x.id !== acc.id); });
+          if (f.parentId && accById(f.parentId) && !list.some(function (x) { return x.id === f.parentId; })) list.push(accById(f.parentId));
+          return list;
+        }
         function loanPreviewHtml() {
           var L = f.loan, pl = AL.loanPlan(L, Math.abs(curInput) || 0, today());
           if (!pl.debt) return '<small class="hint">남은 원금을 넣으면 매달 낼 이자를 계산해요.</small>';
@@ -2773,7 +2840,7 @@
         }
         function draw() {
           var h = '';
-          if (isNew && f.group !== 'loan') h += '<div class="fld"><span>빠른 선택</span><div class="chips">' + PRESETS.map(function (p, i) {
+          if (isNew && f.group !== 'loan' && !f.parentId) h += '<div class="fld"><span>빠른 선택</span><div class="chips">' + PRESETS.map(function (p, i) {
             return '<button class="chip small" data-act="preset" data-i="' + i + '">' + groupOf(p.group).icon + ' ' + esc(p.name) + '</button>';
           }).join('') + '</div></div>';
           var sameInst = f.inst ? DB.accounts.filter(function (a) { return a.inst === f.inst && (!acc || a.id !== acc.id); }) : [];
@@ -2782,17 +2849,23 @@
           h += '<label class="fld"><span>종류</span><select id="a-group" class="inp">' + GROUPS.map(function (g) {
             return '<option value="' + g.id + '"' + (f.group === g.id ? ' selected' : '') + '>' + g.icon + ' ' + g.name + '</option>';
           }).join('') + '</select></label>';
+          // 통장 안 주머니 (토스 나눠모으기·카카오뱅크 세이프박스 등)
+          var pChoices = parentChoices();
+          if (pChoices.length) h += '<label class="fld"><span>어디에 있는 돈인가요?</span><select id="a-parent" class="inp"><option value="">따로 있는 계좌·통장</option>' +
+            pChoices.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.parentId ? ' selected' : '') + '>' + esc(accDisp(x)) + ' 안 (주머니)</option>'; }).join('') + '</select>' +
+            '<small class="hint">토스 나눠모으기, 카카오뱅크 세이프박스·저금통처럼 통장 안에서 따로 모으는 돈이면 그 통장을 골라요. 통장 바로 아래에 붙여서 보여 줘요.</small></label>';
+          var pocketMode = !!(f.parentId && accById(f.parentId));
           // 계좌 종류: 같은 은행 안에서 나눠 보기
-          var tChoices = f.group === 'bank' || f.group === 'saving' ? AL.ACC_TYPES.bank.map(function (n) { return { n: n, g: 'bank' }; }).concat(AL.ACC_TYPES.saving.map(function (n) { return { n: n, g: 'saving' }; }))
+          var tChoices = pocketMode ? AL.POCKET_TYPES.map(function (x) { return { n: x[0], g: x[1] }; }) : f.group === 'bank' || f.group === 'saving' ? AL.ACC_TYPES.bank.map(function (n) { return { n: n, g: 'bank' }; }).concat(AL.ACC_TYPES.saving.map(function (n) { return { n: n, g: 'saving' }; }))
             : (AL.ACC_TYPES[f.group] || []).map(function (n) { return { n: n, g: f.group }; });
           if (tChoices.length) {
             var ct = curType();
-            h += '<div class="fld"><span>' + (f.group === 'loan' ? '대출 종류' : '계좌 종류') + '</span><div class="chips">' + tChoices.map(function (t) {
+            h += '<div class="fld"><span>' + (pocketMode ? '주머니 종류' : f.group === 'loan' ? '대출 종류' : '계좌 종류') + '</span><div class="chips">' + tChoices.map(function (t) {
               return '<button class="chip small' + (t.n === ct ? ' on' : '') + '" data-act="atype" data-v="' + esc(t.n) + '" data-g="' + t.g + '">' + esc(t.n) + '</button>';
             }).join('') + '</div><input id="a-type" class="inp type-inp" value="' + (isTypeChip(f.atype) ? '' : esc(f.atype)) + '" placeholder="' + (ct && !f.atype ? '이름으로 짐작했어요 · 다르면 고르거나 직접 입력' : '목록에 없으면 직접 입력 (예: 내집마련적금)') + '">' +
               '<small class="hint">같은 은행 계좌를 종류별로 나눠서 보여 줘요.' + (f.group === 'bank' || f.group === 'saving' ? ' 적금·청약을 고르면 ‘저축·적금’으로 옮겨요.' : '') + '</small></div>';
           }
-          if (f.group !== 'cash') {
+          if (f.group !== 'cash' && !pocketMode) {
             h += '<div class="row2"><label class="fld"><span>' + (f.group === 'card' ? '카드사' : f.group === 'invest' ? '증권사' : '은행') + '</span><select id="a-inst" class="inp"><option value="">고르기</option>' + instOptions(f.inst, f.group) + '</select></label>' +
               '<label class="fld"><span>' + (f.group === 'card' ? '카드 번호' : '계좌 번호') + '</span><input id="a-num" class="inp" value="' + esc(f.num || '') + '" placeholder="' + (f.group === 'card' ? '끝 4자리 (예: 1234)' : '예: 110-123-456789') + '"></label></div>' +
               '<small class="hint">번호는 일부만 적어도 돼요. 문자·알림·캡쳐에 찍힌 번호로 같은 은행의 여러 계좌를 구별하고, 한 번 등록하면 번호를 알아서 배워요. 여러 개면 쉼표로 나눠요.</small>';
@@ -2862,6 +2935,13 @@
           });
           var tIn = $('#a-type', api.body);
           if (tIn) tIn.onchange = function () { collect(); draw(); };
+          var pIn = $('#a-parent', api.body);
+          if (pIn) pIn.onchange = function () {
+            collect();
+            var pa = accById(f.parentId);
+            if (pa) { f.inst = pa.inst || ''; if (!f.atype && !AL.POCKET_TYPES.some(function (x) { return x[0] === AL.guessAccType(f.name, f.group); })) f.atype = ''; }
+            draw();
+          };
           $('#a-group', api.body).onchange = function () {
             collect();
             var k = instKindOfName(f.inst);
@@ -2897,6 +2977,7 @@
             confirmBox('“' + acc.name + '” 자산을 삭제할까요?', '삭제', true).then(function (ok) {
               if (!ok) return;
               DB.accounts = DB.accounts.filter(function (a) { return a.id !== acc.id; });
+              DB.accounts.forEach(function (x) { if (x.parentId === acc.id) delete x.parentId; });
               Object.keys(DB.rules.accounts).forEach(function (k) { if (DB.rules.accounts[k] === acc.id) delete DB.rules.accounts[k]; });
               save(); api.close(); closeTopSheet(); render(); toast('삭제했어요');
             });
@@ -2922,6 +3003,10 @@
             });
             extra.fx = Object.keys(fxObj).length ? fxObj : undefined;
             extra.atype = f.atype || undefined;
+            // 통장 안 주머니: 은행은 그 통장 것, 번호는 없어요
+            var pAcc = f.parentId && accById(f.parentId) && (!acc || f.parentId !== acc.id) && (f.group === 'bank' || f.group === 'saving') ? accById(f.parentId) : null;
+            extra.parentId = pAcc ? pAcc.id : undefined;
+            if (pAcc) { extra.inst = pAcc.inst || ''; extra.num = ''; }
             // 새 계좌인데 은행을 안 골랐으면 이름으로 짐작 (예: KB 전세대출 → KB국민은행)
             if (isNew && !extra.inst && (f.group === 'bank' || f.group === 'saving' || f.group === 'loan')) extra.inst = guessInst(f.name + ' ' + f.keys.join(' '), f.group) || looseInst(f.name);
             if (f.group === 'loan') {
@@ -2942,6 +3027,7 @@
               if (!card) { delete a.cardKind; delete a.payAccountId; delete a.bill; }
               if (!extra.fx) delete a.fx;
               if (!extra.atype) delete a.atype;
+              if (!extra.parentId) delete a.parentId;
               if (!extra.loan) delete a.loan;
             }
             save(); api.close(); render(); toast('저장했어요');
@@ -3079,6 +3165,22 @@
     if (!best && loans.length === 1) return { a: loans[0], sure: false };
     return best ? { a: best, sure: bs >= 3 } : null;
   }
+  /** 주머니 이동 문자 → 어느 주머니인지 */
+  function pocketFor(p, own, text) {
+    var k = normKey(p.pocket.name), t = normKey(text || ''), best = null, bs = 0, tie = false;
+    DB.accounts.forEach(function (x) {
+      var pa = parentOf(x);
+      if (x.hidden || !pa) return;
+      var sc = 0, nm = normKey(x.name);
+      if (own && (pa.id === own || x.id === own)) sc += 4;
+      if (p.inst && pa.inst === p.inst) sc += 2;
+      if (normKey(accType(x)) === k || nm.indexOf(k) >= 0) sc += 3;
+      if (nm.length >= 2 && nm !== k && t.indexOf(nm) >= 0) sc += 3;
+      if (sc > bs) { bs = sc; best = x; tie = false; } else if (sc === bs && sc) tie = true;
+    });
+    return bs >= 5 ? { a: best, sure: !tie } : null;
+  }
+  function hasPocketFor(p) { return DB.accounts.some(function (x) { var pa = parentOf(x); return !x.hidden && pa && (!p.inst || !pa.inst || pa.inst === p.inst); }); }
   /** 대출 문자 → 이자·원금 나누기 */
   function loanSplit(a, amount) {
     var L = loanOf(a), pl = loanPlanOf(a), amt = Math.round(Number(amount) || 0);
@@ -4326,7 +4428,7 @@
     sortedAccounts(true).forEach(function (a) {
       var b = bal[a.id] || 0, foreign = a.currency && a.currency !== 'KRW', card = a.group === 'card';
       var LN = isLoan(a) ? loanOf(a) : null;
-      accRows.push([groupOf(a.group).name, accType(a), a.name, a.inst || '', a.num || '', a.currency || 'KRW', foreign ? D(b) : W(b), fxCash(a).map(function (x) { return fmtCur(x.amt, x.cur); }).join(', '), W(accKrw(a, b)),
+      accRows.push([groupOf(a.group).name, accType(a) + (parentOf(a) ? ' (' + parentOf(a).name + ' 안)' : ''), a.name, a.inst || '', a.num || '', a.currency || 'KRW', foreign ? D(b) : W(b), fxCash(a).map(function (x) { return fmtCur(x.amt, x.cur); }).join(', '), W(accKrw(a, b)),
         card ? (a.cardKind === 'check' ? '체크' : '신용') : '', card && a.payDay ? a.payDay + '일' : '', card && accById(a.payAccountId) ? accName(a.payAccountId) : '',
         a.perfTarget ? W(a.perfTarget) : '', card ? W(cardUsage(a.id, now.getFullYear(), now.getMonth() + 1)) : '',
         LN && LN.rate ? LN.rate : '', LN ? (REPAY_NAME[LN.repay] || '').replace(/\s*\(.*$/, '') : '', LN && LN.day ? LN.day + '일' : '', LN && LN.maturity ? { v: LN.maturity, t: 'date' } : '',

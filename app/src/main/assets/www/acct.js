@@ -172,8 +172,10 @@
     invest: ['주식 종합', 'ISA', '연금저축', 'IRP', 'CMA'],
     loan: ['신용대출', '주택담보대출', '전세자금대출', '마이너스통장', '학자금대출', '자동차 할부', '보험계약대출']
   };
+  // 통장 안 주머니 (토스 나눠모으기, 카카오뱅크 세이프박스·저금통 등): [종류, 자산 종류]
+  var POCKET_TYPES = [['나눠모으기', 'saving'], ['세이프박스', 'bank'], ['저금통', 'saving'], ['비상금', 'bank'], ['목표 모으기', 'saving'], ['적금', 'saving']];
   // 같은 은행 안에서 보여 줄 순서
-  var TYPE_ORDER = ['입출금', '파킹통장', '외화통장', '정기예금', '적금', '주택청약', '청년도약계좌', '청년희망적금', '연금저축', 'ISA', 'IRP', '주식 종합', 'CMA',
+  var TYPE_ORDER = ['입출금', '세이프박스', '비상금', '나눠모으기', '저금통', '목표 모으기', '파킹통장', '외화통장', '정기예금', '적금', '주택청약', '청년도약계좌', '청년희망적금', '연금저축', 'ISA', 'IRP', '주식 종합', 'CMA',
     '전세자금대출', '주택담보대출', '신용대출', '마이너스통장', '학자금대출', '자동차 할부', '보험계약대출'];
   var TYPE_GUESS = [
     [/청약/, '주택청약'], [/도약/, '청년도약계좌'], [/희망\s*적금/, '청년희망적금'],
@@ -182,7 +184,8 @@
     [/신용\s*대출|직장인\s*대출/, '신용대출'], [/약관|보험\s*계약/, '보험계약대출'], [/자동차|오토\s*론|차\s*할부/, '자동차 할부'],
     [/보통\s*예금|저축\s*예금|자유\s*입출|입출금|월급|급여|생활비/, '입출금'],
     [/적금/, '적금'], [/정기\s*예금|예금/, '정기예금'],
-    [/파킹|세이프\s*박스|모으기|비상금|플러스\s*박스|저금통/, '파킹통장'], [/외화|달러/, '외화통장'],
+    [/세이프\s*박스/, '세이프박스'], [/저금통/, '저금통'], [/나눠\s*모으기/, '나눠모으기'], [/비상금/, '비상금'],
+    [/파킹|모으기|플러스\s*박스/, '파킹통장'], [/외화|달러/, '외화통장'],
     [/종합|위탁|주식/, '주식 종합']
   ];
   /** 이름으로 계좌 종류 짐작 (모르면 '') */
@@ -197,6 +200,7 @@
     if (cur && ACC_TYPES[cur] && ACC_TYPES[cur].indexOf(t) >= 0) return cur;
     var gs = ['bank', 'saving', 'invest', 'loan'];
     for (var i = 0; i < gs.length; i++) if (ACC_TYPES[gs[i]].indexOf(t) >= 0) return gs[i];
+    for (var j = 0; j < POCKET_TYPES.length; j++) if (POCKET_TYPES[j][0] === t) return POCKET_TYPES[j][1];
     return cur || '';
   }
   function typeRank(t) { var i = TYPE_ORDER.indexOf(t); return i < 0 ? 50 : i; }
@@ -239,7 +243,7 @@
     autoCut: autoCut, cutDayOf: cutDayOf, payDate: payDate, bizDay: bizDay, cutDate: cutDate, cardCycle: cardCycle, nextCycles: nextCycles, cycleOfUse: cycleOfUse,
     shareIn: shareIn, cycleAmount: cycleAmount, cyclePaid: cyclePaid, cycleText: cycleText,
     addMonths: addMonths, ymd: ymd, parseYmd: parseYmd, addDays: addDays, daysInMonth: daysInMonth,
-    ACC_TYPES: ACC_TYPES, TYPE_ORDER: TYPE_ORDER, guessAccType: guessAccType, groupOfType: groupOfType, typeRank: typeRank,
+    ACC_TYPES: ACC_TYPES, POCKET_TYPES: POCKET_TYPES, TYPE_ORDER: TYPE_ORDER, guessAccType: guessAccType, groupOfType: groupOfType, typeRank: typeRank,
     HOUSING_LOANS: HOUSING_LOANS, monthsLeft: monthsLeft, loanPlan: loanPlan, loanDue: loanDue
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

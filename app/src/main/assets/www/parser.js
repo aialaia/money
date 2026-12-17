@@ -108,6 +108,9 @@
 
   // 입출금·결제 내용인지 (이 말이 하나도 없으면 금융 안내·광고로 보고 넣지 않아요)
   var TX_RE = /승인|출금|입금|이체|결제|취소|환불|납부|인출|지급|매수|매도|체결|급여|사용|구매|판매|송금|보냈|받았|충전/;
+  // 통장 안 주머니 (카카오뱅크 세이프박스·저금통, 토스 나눠모으기 등)로 옮긴 돈
+  var POCKET_RE = /세이프\s*박스|저금통|나눠\s*모으기|모으기\s*통장|비상금\s*통장|주머니/;
+  var POCKET_MOVE_RE = /옮겼|옮김|옮기기|이동|모았|모였|모으기\s*완료|채웠|채우기|꺼내|꺼냈|빼기|뺐|넣었|넣기|입금|출금|이체/;
   // 카드사 결제 예정(청구) 안내
   var BILL_RE = /결제\s*예정|청구\s*(금액|예정|서)|이용\s*대금\s*(안내|명세)|명세서|결제하실\s*금액|결제\s*금액\s*안내|결제일\s*안내|출금\s*예정\s*금액/;
   // 은행에서 카드값이 빠져나간 문자
@@ -361,7 +364,15 @@
       if (!/\d{1,2}\s*[\/.]\s*\d{1,2}|\d{1,2}\s*월\s*\d{1,2}\s*일|20\d{2}\s*[.\/-]/.test(flat)) res.date = '';
     }
     if (res.instKind === 'card' && res.type === 'expense' && !res.bill && !res.cardPay) res.months = findMonths(flat);
-    if (!res.ignore && !res.bill && !TX_RE.test(flat)) { res.ignore = true; res.reason = '입출금 내용이 아니에요'; }
+    var pk = flat.match(POCKET_RE);
+    if (pk && !res.ignore && !res.cardPay && !res.bill && !res.trade && res.amount > 0 && POCKET_MOVE_RE.test(flat)) {
+      var pkName = pk[0].replace(/\s+/g, '');
+      var out = new RegExp(pk[0].replace(/\s+/g, '\\s*') + '\\s*(에서|으로부터)').test(flat) || /꺼내|꺼냈|빼기|뺐/.test(flat);
+      res.pocket = { name: pkName, dir: out ? 'out' : 'in' };
+      res.pocketTx = TX_RE.test(flat);   // 출금·입금 같은 말이 있으면 주머니가 없어도 보통 내역으로 보여요
+      res.type = out ? 'income' : 'expense'; res.cancel = false;
+    }
+    if (!res.ignore && !res.bill && !res.pocket && !TX_RE.test(flat)) { res.ignore = true; res.reason = '입출금 내용이 아니에요'; }
     if (!res.ignore && !res.bill && /예정/.test(flat) && !/승인|출금\s*(되었|됐|완료)|입금\s*(되었|됐|완료)|체결/.test(flat) && /(출금|이체|납부|결제)\s*예정/.test(flat)) {
       res.ignore = true; res.reason = '아직 빠져나가지 않은 예정 안내예요';
     }

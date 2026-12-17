@@ -76,6 +76,21 @@ const cases = [
   ['토스 송금', '홍길동님에게 10,000원을 보냈어요', '토스', { ignore: false, amount: 10000, type: 'expense' }],
 ];
 
+// 통장 안 주머니로 옮긴 돈 (카카오뱅크 세이프박스·저금통, 토스 나눠모으기)
+const pockets = [
+  ['세이프박스로 옮김', '[카카오뱅크] 입출금통장(1234)에서 세이프박스로 100,000원을 옮겼어요', { name: '세이프박스', dir: 'in', amount: 100000 }],
+  ['세이프박스에서 꺼냄', '[카카오뱅크] 세이프박스에서 50,000원 꺼내기 완료', { name: '세이프박스', dir: 'out', amount: 50000 }],
+  ['저금통', '[카카오뱅크] 저금통에 1,234원이 모였어요', { name: '저금통', dir: 'in', amount: 1234 }],
+  ['토스 나눠모으기', '[토스뱅크] 나눠모으기 통장에 30,000원 모았어요', { name: '나눠모으기', dir: 'in', amount: 30000 }],
+  ['세이프박스 이자는 주머니 이동 아님', '[카카오뱅크] 세이프박스 이자 1,234원', null],
+];
+for (const [name, body, exp] of pockets) {
+  const r = P.parse(body, TS, '');
+  const got = r.pocket ? { name: r.pocket.name, dir: r.pocket.dir, amount: r.amount } : null;
+  if (JSON.stringify(got) !== JSON.stringify(exp)) { console.log('✗', name, '기대=', JSON.stringify(exp), '결과=', JSON.stringify(got)); process.exitCode = 1; }
+  else console.log('✓', name, JSON.stringify(got));
+}
+
 // 주식 체결 알림 → 종목·수량·단가
 const trades = [
   ['미래에셋 매수', '[Web발신]\n[미래에셋증권] 매수체결\n삼성전자 10주\n체결단가 70,000원', '', { side: 'buy', name: '삼성전자', qty: 10, price: 70000, cur: 'KRW' }],

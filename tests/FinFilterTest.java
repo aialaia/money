@@ -30,6 +30,10 @@ public class FinFilterTest {
         check("카카오뱅크 앱", FinFilter.acceptNotification("com.kakaobank.channel", "카카오뱅크", "카카오뱅크", "출금 15,000원\n홍길동 | 잔액 100,000원", false), true);
         check("토스 앱 (기관 이름 없음)", FinFilter.acceptNotification("viva.republica.toss", "토스", "송금 완료", "홍길동님에게 10,000원을 보냈어요", false), true);
         check("KB스타뱅킹", FinFilter.acceptNotification("com.kbstar.kbbank", "KB스타뱅킹", "입금", "급여 3,000,000원이 입금되었습니다", false), true);
+        check("카카오뱅크 세이프박스 꺼내기", FinFilter.acceptNotification("com.kakaobank.channel", "카카오뱅크", "카카오뱅크", "세이프박스에서 50,000원 꺼내기 완료", false), true);
+        check("카카오뱅크 저금통", FinFilter.acceptNotification("com.kakaobank.channel", "카카오뱅크", "저금통", "저금통에 1,234원이 모였어요", false), true);
+        check("토스 나눠모으기", FinFilter.acceptNotification("viva.republica.toss", "토스", "토스뱅크", "나눠모으기 통장에 30,000원 모았어요", false), true);
+        check("카톡 친구 저금통 얘기", FinFilter.acceptNotification("com.kakao.talk", "카카오톡", "엄마", "저금통에 10,000원 모았어 카카오뱅크", false), false);
         check("토스 앱 광고", FinFilter.acceptNotification("viva.republica.toss", "토스", "이벤트", "(광고) 10,000원 받기 지금 결제하면", false), false);
         check("토스 앱 혜택 안내 (입출금 말 없음)", FinFilter.acceptNotification("viva.republica.toss", "토스", "혜택", "오늘 10,000원 혜택이 기다려요", false), false);
         // ----- 다른 앱 -----
