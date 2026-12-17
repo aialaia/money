@@ -560,7 +560,7 @@
     [/CGV|메가박스|롯데시네마|씨네|영화|공연|뮤지컬|인터파크|티켓링크|예스24\s*티켓|티켓/i, '여가'],
     [/GS25|지에스25|CU\b|씨유|세븐일레븐|7-?ELEVEN|이마트24|미니스톱|편의점|이마트|홈플러스|롯데마트|코스트코|트레이더스|하나로마트|농협\s*하나로|노브랜드|식자재|마트|컬리|오아시스|슈퍼/i, '마트'],
     [/스타벅스|STARBUCKS|커피|카페|투썸|이디야|메가\s*MGC|메가커피|컴포즈|빽다방|폴바셋|할리스|파스쿠찌|탐앤탐스|더벤티|블루보틀|베이커리|파리바게|뚜레쥬르|던킨|배스킨|설빙|공차|디저트|빵/i, '카페'],
-    [/배달의민족|배민|요기요|쿠팡이츠|땡겨요|맥도날드|버거킹|롯데리아|KFC|맘스터치|노브랜드버거|서브웨이|식당|음식점|김밥|분식|치킨|피자|국밥|한식|중식|일식|양식|고기|갈비|삼겹|칼국수|냉면|돈까스|돈가스|버거|샐러드|도시락|반점|횟집|족발|보쌈|술집|포차|주점/i, '식비'],
+    [/점심|저녁|아침|식사|외식|회식|밥값|배달의민족|배민|요기요|쿠팡이츠|땡겨요|맥도날드|버거킹|롯데리아|KFC|맘스터치|노브랜드버거|서브웨이|식당|음식점|김밥|분식|치킨|피자|국밥|한식|중식|일식|양식|고기|갈비|삼겹|칼국수|냉면|돈까스|돈가스|버거|샐러드|도시락|반점|횟집|족발|보쌈|술집|포차|주점/i, '식비'],
     [/병원|의원|치과|한의원|내과|외과|소아과|안과|피부과|이비인후과|정형|산부인과|검진|약국|보험|생명|화재|손해|메디|클리닉/, '의료'],
     [/주유|SK에너지|GS칼텍스|S-?OIL|에쓰오일|오일뱅크|알뜰주유|셀프주유|충전소|엔진오일|카센터|정비|스피드메이트|타이어|세차|오토|택시|카카오\s*T|카카오모빌리티|우티|타다|버스|지하철|티머니|캐시비|코레일|KTX|SRT|철도|교통카드|주차|하이패스|통행료|도로공사|쏘카|그린카/i, '교통'],
     [/관리비|월세|전세|대출\s*이자|주택|아파트|한국전력|한전|도시가스|가스|수도|전기요금|인터넷|SKT|SK텔레콤|SK브로드밴드|KT\b|케이티|LG\s*U|유플러스|LG헬로|알뜰폰|통신요금|휴대폰/i, '주거'],
@@ -947,7 +947,6 @@
       if (t.amount < 0) sub += ' · 취소';
     }
     if (t.cur && t.famt) sub += ' · ' + fmtCur(t.amount < 0 ? -Math.abs(t.famt) : t.famt, t.cur);
-    if (t.time) sub += ' · ' + t.time;
     return '<button class="tx" data-act="editTx" data-id="' + t.id + '"><span class="tx-ic">' + icon + '</span>' +
       '<span class="tx-main"><span class="tx-title">' + esc(title) + '</span><span class="tx-sub">' + esc(sub) + '</span></span>' +
       '<span class="tx-amt ' + cls + '">' + sign + won(abs) + '</span></button>';
@@ -1722,8 +1721,7 @@
               '<button class="icon-btn calc" data-act="calc" aria-label="계산기">🧮</button></div></label>';
           }
           if (kind !== 'transfer') h += '<label class="chk"><input type="checkbox" id="f-cancel"' + (f.cancel ? ' checked' : '') + '> 취소·환불 (' + (kind === 'expense' ? '지출에서 빼요' : '수입에서 빼요') + ')</label>';
-          h += '<div class="row2"><label class="fld"><span>날짜</span><input type="date" id="f-date" class="inp" value="' + esc(f.date) + '"></label>' +
-            '<label class="fld"><span>시간</span><input type="time" id="f-time" class="inp" value="' + esc(f.time || '') + '"></label></div>';
+          h += '<label class="fld"><span>날짜</span><input type="date" id="f-date" class="inp" value="' + esc(f.date) + '"></label>';
           h += '<label class="fld"><span>' + accLabel + '</span><select id="f-acc" class="inp">' + accOptions(f.accountId, '자산을 골라 주세요') + '</select></label>';
           if (kind === 'transfer') h += '<label class="fld"><span>받는 자산</span><select id="f-to" class="inp">' + accOptions(f.toAccountId, '받는 자산을 골라 주세요') + '</select></label>';
           if (kind !== 'transfer') {
@@ -1926,7 +1924,7 @@
     var s = x.s, p = x.p;
     var srcName = x.source === 'sms' ? '문자' : x.source === 'paste' ? '붙여넣기' : x.source === 'fixed' ? '고정 지출' : '알림';
     var when = new Date(x.ts || Date.now());
-    var meta = (x.sender && !/^[\d\s+\-]+$/.test(x.sender) ? esc(x.sender) + ' · ' : '') + (when.getMonth() + 1) + '/' + when.getDate() + ' ' + hm(when) +
+    var meta = (x.sender && !/^[\d\s+\-]+$/.test(x.sender) ? esc(x.sender) + ' · ' : '') + (when.getMonth() + 1) + '/' + when.getDate() +
       (p.inst ? ' · ' + esc(p.inst) + (p.tail ? ' ' + esc(p.tail) : '') : '');
     var warn = [];
     if (x.dup) warn.push('이미 등록된 것 같아요');
@@ -1956,7 +1954,7 @@
       }).join('') + '</div>' +
       '<div class="row2"><input class="inp" data-f="amount" inputmode="numeric" value="' + (s.amount ? won(s.amount) : '') + '" placeholder="금액">' +
       (s.type !== 'transfer' ? '<label class="chk small"><input type="checkbox" data-f="cancel"' + (s.cancel ? ' checked' : '') + '> 취소·환불</label>' : '<span></span>') + '</div>' +
-      '<div class="row2"><input class="inp" type="date" data-f="date" value="' + esc(s.date) + '"><input class="inp" type="time" data-f="time" value="' + esc(s.time || '') + '"></div>';
+      '<input class="inp pc-date" type="date" data-f="date" value="' + esc(s.date) + '">';
     if (s.cur && s.famt) h += '<div class="pc-fx">💱 ' + fmtCur(s.famt, s.cur) + (s.rate ? ' × ' + esc(rateLabel(s.cur)) + ' → 위 금액(원)' : ' · 환율 없음') + '</div>';
     if (s.type === 'transfer') {
       h += '<div class="row2"><select class="inp" data-f="accountId">' + accOptions(s.accountId, '보내는 자산') + '</select>' +

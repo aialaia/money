@@ -430,3 +430,4 @@ body.has-fab .content { padding-bottom: calc(var(--nav-h) + 96px); }
 .fab .ic { width: 30px; height: 30px; stroke-width: 2.2; }
 .fab:active { filter: brightness(.95); }
 body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
+.pcard .inp.pc-date { margin-bottom: 8px; }
