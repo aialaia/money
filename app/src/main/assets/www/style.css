@@ -307,3 +307,22 @@ i.up, i.down { font-style: normal; }
 .imp-row > span:first-child { color: var(--sub); width: 40px; flex: none; }
 .imp-m { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .imp-m small { display: block; color: var(--sub); }
+
+/* 달력 */
+.cal { padding: 10px 6px 8px; }
+.cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.cal-head { text-align: center; font-size: 12px; color: var(--sub); padding-bottom: 6px; }
+.cal-grid { gap: 2px; }
+.cal-d { min-height: 60px; padding: 4px 1px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 10px; line-height: 1.25; min-width: 0; overflow: hidden; }
+.cal-d:active { background: var(--bg); }
+.cal-d.out { opacity: .28; cursor: default; }
+.cal-n { font-size: 13px; font-weight: 600; color: var(--text); padding: 0 5px; border-radius: 9px; }
+.cal-n.wd0 { color: var(--exp); } .cal-n.wd6 { color: var(--inc); }
+.cal-d.today .cal-n { background: var(--primary); color: #fff; }
+.cal-d.sel { background: var(--primary-soft); box-shadow: inset 0 0 0 2px var(--primary); }
+.cal-i { color: var(--inc); white-space: nowrap; }
+.cal-e { color: var(--exp); white-space: nowrap; }
+.cal-f { font-size: 10px; }
+.cal-fx { font-size: 12px; color: var(--sub); padding: 8px 6px 2px; }
+.cal-add { margin: 8px 0 4px; }
+.center-t { text-align: center; }
