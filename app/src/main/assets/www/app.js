@@ -202,15 +202,27 @@
       invest: [['미래에셋증권 종합 123-45-678901'], ['원화 예수금', '523,000원'], ['달러 예수금', '$1,250.30']],
       fixed: [['넷플릭스', '13,500원'], ['매월 15일 결제'], ['관리비 매달 25일', '150,000원'], ['통신비', '55,000원'], ['12.20 결제 예정'], ['유튜브 프리미엄', '14,900원']]
     };
-    var lines = L(S[kind] || S.stocks);
+    // 미래에셋 '보유상품 상세'·'MY ISA' 화면 (자리까지 흉내, 이름·번호는 가짜)
+    var B = function (list) { return list.map(function (a) { return { t: a[0], x0: a[1], y0: a[2], x1: a[3], y1: a[4] }; }); };
+    var R = {
+      miraeDetail: B([['보유상품 상세', 62, 40, 370, 100], ['주식', 85, 210, 150, 255], ['어보브반도체', 62, 330, 322, 385], ['입금계좌', 62, 537, 235, 590], ['홍길동', 158, 643, 270, 690],
+        ['미래에셋증권 010-1234-5678-9', 158, 702, 738, 750], ['매수정보', 62, 850, 235, 900], ['현재가', 62, 955, 175, 995], ['6,800원', 878, 955, 1018, 995], ['보유수량', 62, 1050, 215, 1092], ['3', 998, 1052, 1018, 1090],
+        ['매입금액', 62, 1145, 215, 1190], ['12,930원', 855, 1145, 1018, 1190], ['평가금액', 62, 1240, 215, 1285], ['20,400원', 853, 1240, 1018, 1285], ['평가손익', 62, 1335, 215, 1380], ['-18,390원', 835, 1335, 1018, 1380],
+        ['수익률', 62, 1430, 175, 1475], ['-47.41%', 860, 1430, 1018, 1475], ['매도', 498, 2070, 582, 2115]]),
+      miraeList: B([['MY ISA', 147, 45, 312, 95], ['보유현황', 62, 185, 215, 230], ['거래현황', 265, 185, 418, 230], ['010-1234-5678-9 [ISA(중개형)] 홍길동', 60, 335, 770, 385], ['상품전체', 62, 517, 215, 562], ['+상품매수', 818, 517, 1015, 562],
+        ['주식', 85, 718, 145, 758], ['어보브반도체', 62, 800, 322, 850], ['20,400원', 805, 900, 1018, 950], ['▼ -18,390원 (-47.41%)', 648, 975, 1018, 1012], ['현재가', 540, 1078, 648, 1118], ['매수', 745, 1078, 815, 1118], ['매도', 913, 1078, 983, 1118],
+        ['주식', 85, 1333, 145, 1373], ['RISE 중국본토대형주CSI100', 62, 1415, 630, 1465], ['39,400원', 805, 1515, 1018, 1565], ['▲ 6,490원 (19.72%)', 698, 1590, 1018, 1628], ['현재가', 540, 1693, 648, 1733], ['매수', 745, 1693, 815, 1733], ['매도', 913, 1693, 983, 1733],
+        ['해지가계산', 92, 1900, 283, 1945], ['분산투자', 358, 1900, 512, 1945], ['중개형ISA이전신청조회', 587, 1900, 993, 1945], ['메뉴', 65, 2120, 123, 2160]])
+    };
+    var lines = R[kind] || L(S[kind] || S.stocks);
     return { ok: true, w: 1080, h: 2400, text: lines.map(function (l) { return l.t; }).join('\n'), lines: lines, thumb: '' };
   }
   // 브라우저 미리보기: 시세·환율 흉내
   function mockHttp(id, url) {
     var body = null;
     var m = url.match(/m\.stock\.naver\.com\/api\/stock\/(\w+)\/basic/);
-    var names = { '005930': '삼성전자', '069500': 'KODEX 200', '000660': 'SK하이닉스', '035720': '카카오' };
-    var prices = { '005930': '74,800', '069500': '36,100', '000660': '178,000', '035720': '41,250' };
+    var names = { '005930': '삼성전자', '069500': 'KODEX 200', '000660': 'SK하이닉스', '035720': '카카오', '102120': '어보브반도체', '0000Z1': 'RISE 중국본토대형주CSI100' };
+    var prices = { '005930': '74,800', '069500': '36,100', '000660': '178,000', '035720': '41,250', '102120': '6,750', '0000Z1': '19,650' };
     if (m && names[m[1]]) body = { stockName: names[m[1]], closePrice: prices[m[1]], fluctuationsRatio: '1.23' };
     else if (/finance\.yahoo\.com\/v8\/finance\/chart\/AAPL/.test(url)) body = { chart: { result: [{ meta: { currency: 'USD', regularMarketPrice: 241.5, chartPreviousClose: 238.1, shortName: 'Apple Inc.' } }] } };
     else if (/open\.er-api\.com/.test(url)) body = { result: 'success', rates: { USD: 0.000724, JPY: 0.1102, EUR: 0.000688, CNY: 0.00521, GBP: 0.000571, VND: 18.4 } };
@@ -218,7 +230,8 @@
       var q = decodeURIComponent((url.match(/q=([^&]+)/) || [])[1] || '');
       var all = [{ code: '005930', name: '삼성전자', typeName: '코스피', nationCode: 'KOR' }, { code: '069500', name: 'KODEX 200', typeName: '코스피', nationCode: 'KOR' },
         { code: '000660', name: 'SK하이닉스', typeName: '코스피', nationCode: 'KOR' }, { code: '035720', name: '카카오', typeName: '코스피', nationCode: 'KOR' },
-        { code: 'AAPL', name: '애플', typeName: '나스닥', nationCode: 'USA', reutersCode: 'AAPL.O' }];
+        { code: 'AAPL', name: '애플', typeName: '나스닥', nationCode: 'USA', reutersCode: 'AAPL.O' },
+        { code: '102120', name: '어보브반도체', typeName: '코스닥', nationCode: 'KOR' }, { code: '0000Z1', name: 'RISE 중국본토대형주CSI100', typeName: '코스피', nationCode: 'KOR' }];
       body = { items: all.filter(function (x) { return x.name.indexOf(q) >= 0 || x.code === q.toUpperCase(); }) };
     }
     return body ? { id: id, ok: true, status: 200, body: JSON.stringify(body) } : { id: id, ok: false, status: 0, error: '미리보기에서는 인터넷 정보를 받을 수 없어요' };
@@ -4229,7 +4242,17 @@
   function ocrPageInfo(rows) {
     var text = rows.map(function (r) { return r.text; }).join('\n'), F = window.FinParser;
     var insts = F.findInsts(text.replace(/\n/g, ' '));
-    return { inst: (insts[0] || {}).name || '', kind: (insts[0] || {}).kind || '', acct: F.findAcctNo(text), text: text };
+    var acct = F.findAcctNo(text);
+    // 계좌 종류(ISA·연금…): 계좌번호 줄, 없으면 화면 맨 위에서
+    var KW = /ISA|IRP|연금\s*저축|퇴직\s*연금|CMA/i, kw = '';
+    rows.some(function (r) { var m = acct && r.text.indexOf(acct) >= 0 && r.text.match(KW); if (m) kw = m[0]; return !!m; });
+    if (!kw) rows.slice(0, 6).some(function (r) { var m = r.text.match(KW); if (m) kw = m[0]; return !!m; });
+    return { inst: (insts[0] || {}).name || '', kind: (insts[0] || {}).kind || '', acct: acct, kw: kw.replace(/\s+/g, '').toUpperCase(), text: text };
+  }
+  /** 이 계좌에 등록된 번호가 있는데 화면 번호와 모두 다르면 */
+  function numConflict(a, no) {
+    var ns = accNums(a);
+    return !!no && ns.length > 0 && ns.every(function (n) { return AL.numScore(no, n) < 0; });
   }
   var LOOSE_INST = [
     [/KB|국민/, 'KB국민은행', 'KB국민카드'], [/신한|SOL/, '신한은행', '신한카드'], [/우리|WON/, '우리은행', '우리카드'],
@@ -4272,9 +4295,17 @@
   }
   /** 화면 전체가 한 계좌 것일 때 (주식 잔고, 자동이체 목록) */
   function ocrPageAccount(page, want) {
-    if (!page.inst && !page.acct) return '';
-    var mi = matchAccountInfo({ inst: page.inst, acct: page.acct, kind: want === 'invest' ? 'invest' : page.kind, text: page.text });
+    if (!page.inst && !page.acct && !(want === 'invest' && page.kw)) return '';
+    var mi = page.inst || page.acct ? matchAccountInfo({ inst: page.inst, acct: page.acct, kind: want === 'invest' ? 'invest' : page.kind, text: page.text }) : {};
     var a = accById(mi.id);
+    // ISA·연금 계좌 화면: 번호가 맞는 계좌 > 이름에 ISA 가 들어간 계좌 > (없으면 새로 만들게 비워 둬요)
+    if (want === 'invest' && page.kw) {
+      if (a && a.group === 'invest' && mi.num) return a.id;
+      var kw = normKey(page.kw);
+      var named = DB.accounts.filter(function (x) { return !x.hidden && x.group === 'invest' && normKey(x.name).indexOf(kw) >= 0 && !numConflict(x, page.acct); });
+      if (named.length === 1) return named[0].id;
+      if (a && normKey(a.name).indexOf(kw) < 0) return '';
+    }
     if (!a) return '';
     if (want === 'invest' && a.group !== 'invest') return '';
     if (want === 'pay' && a.group === 'invest') return '';
@@ -4283,7 +4314,9 @@
   function buildOcrItems(kind, rows) {
     var O = window.OcrParse, page = ocrPageInfo(rows);
     if (kind === 'budget') return O.budget(rows).map(function (x) { var tg = x.total ? '_total' : matchExpenseCat(x.label); return { on: !!tg, label: x.label, amount: x.amount, target: tg }; });
-    if (kind === 'stocks') return O.stocks(rows).map(function (x) { return { on: true, name: x.name, code: x.code, qty: x.qty, avg: x.avg, cur: x.cur }; });
+    if (kind === 'stocks') return O.stocks(rows).map(function (x) {
+      return { on: true, name: x.name, code: x.code, qty: x.qty, avg: x.avg, cur: x.cur, price: x.price || 0, eval: x.eval || 0, cost: x.cost || 0, pl: x.pl || 0, rate: x.rate || 0 };
+    });
     if (kind === 'accounts') return O.accounts(rows).map(function (x) {
       var m = x.total ? { id: '', sure: true } : matchOcrAccount(x);
       if (!x.total && (!m.id || !m.sure) && /예수금|주문\s*가능|외화|달러|USD|원화|현금/.test(x.name)) {
@@ -4320,6 +4353,14 @@
         '<div class="row3"><label><small>수량</small><input class="inp" inputmode="decimal" data-dec="4"' + I('qty') + ' value="' + numStr(it.qty, 4) + '"></label>' +
         '<label><small>평균 단가</small><input class="inp" inputmode="decimal" data-dec="4"' + I('avg') + ' value="' + numStr(it.avg, 4) + '"></label>' +
         '<label><small>통화</small><select class="inp"' + I('cur') + '>' + curOptions(it.cur, ['USD']) + '</select></label></div>';
+      var seen = [];
+      if (it.price > 0) seen.push('현재가 ' + fmtCur(it.price, it.cur));
+      if (it.eval > 0) seen.push('평가 ' + fmtCur(it.eval, it.cur));
+      if (it.pl) seen.push('손익 <span class="' + plCls(it.pl) + '">' + (it.pl > 0 ? '+' : '') + fmtCur(it.pl, it.cur) + (it.rate ? ' (' + pctText(it.rate) + ')' : '') + '</span>');
+      if (seen.length) h += '<small class="muted">읽은 값: ' + seen.join(' · ') + '</small>';
+      if (!(it.qty > 0) && it.eval > 0) h += '<small class="hint pc-note">이 화면에는 수량이 없어요. ' + (it.qGuess > 0 ? '지금 현재가로 계산하면 약 ' + numStr(it.qGuess, 2) + '주예요. ' : '') + '수량을 넣으면 평균 단가는 알아서 계산해요</small>';
+      else if (it.qtyHow === 'price') h += '<small class="hint pc-note">수량은 지금 현재가(' + fmtCur(it.qPrice, it.cur) + ')로 짐작했어요. 맞는지 확인해 주세요</small>';
+      else if (it.qtyHow === 'had') h += '<small class="hint pc-note">수량은 가계부에 있던 값이에요. 바뀌었으면 고쳐 주세요</small>';
     } else if (kind === 'accounts') {
       h += '<div class="row2"><input class="inp"' + I('name') + ' value="' + esc(it.name) + '" placeholder="이름"><input class="inp" inputmode="decimal" data-dec="2" data-neg="1"' + I('amount') + ' value="' + numStr(it.amount, 2) + '" placeholder="잔액"></div>' +
         (it.num ? '<small class="muted">계좌번호 ' + esc(it.num) + (it.target !== 'new' && accById(it.target) ? ' → ‘' + esc(accDisp(accById(it.target))) + '’' : '') + '</small>' : '') +
@@ -4347,7 +4388,9 @@
     var invest = sortedAccounts().filter(function (a) { return a.group === 'invest'; });
     var page = ocrPageInfo(rows);
     st.page = page;
-    st.opt.acc = ocrPageAccount(page, 'invest') || (invest[0] || {}).id || '';
+    st.opt.acc = ocrPageAccount(page, 'invest') || (page.kw ? '_new' : (invest[0] || {}).id || '');
+    st.opt.newName = (page.inst ? page.inst + ' ' : '') + (page.kw ? page.kw + (page.inst ? '' : ' 계좌') : (page.inst ? '' : '새 증권 계좌'));
+    st.opt.newName = st.opt.newName.trim();
     var P = lifePeriod(0);
     st.items = buildOcrItems(st.kind, rows);
     openSheet({
@@ -4367,8 +4410,10 @@
           var h = '<div class="seg small">' + OCR_KINDS.map(function (k) { return '<button data-act="kind" data-v="' + k.k + '" class="' + (st.kind === k.k ? 'on' : '') + '">' + k.label + '</button>'; }).join('') + '</div>';
           h += '<p class="hint">잘못 읽은 곳은 고치고, 필요 없는 줄은 <b>넣기</b> 체크를 빼세요. 아래 버튼을 누르기 전까지는 아무것도 바뀌지 않아요.</p>';
           var pa = st.kind === 'stocks' ? ocrPageAccount(page, 'invest') : st.kind === 'fixed' ? ocrPageAccount(page, 'pay') : '';
-          if ((page.inst || page.acct) && st.kind !== 'budget' && st.kind !== 'accounts') {
-            h += '<p class="hint">🔎 화면에서 찾은 곳: <b>' + esc([page.inst, page.acct].filter(Boolean).join(' ')) + '</b>' + (pa ? ' → ‘' + esc(accDisp(accById(pa))) + '’로 골라 뒀어요' : ' (맞는 자산이 없어서 직접 골라 주세요)') + '</p>';
+          if ((page.inst || page.acct || (st.kind === 'stocks' && page.kw)) && st.kind !== 'budget' && st.kind !== 'accounts') {
+            var where = [page.inst, page.kw, page.acct].filter(Boolean).join(' ');
+            h += '<p class="hint">🔎 화면에서 찾은 곳: <b>' + esc(where) + '</b>' + (pa ? ' → ‘' + esc(accDisp(accById(pa))) + '’로 골라 뒀어요' :
+              st.kind === 'stocks' && page.kw ? ' → 가계부에 이 ' + esc(page.kw) + ' 계좌가 없어서 새 계좌로 넣을게요. 이미 있다면 아래에서 골라 주세요' : ' (맞는 자산이 없어서 직접 골라 주세요)') + '</p>';
           }
           if (res.thumb) h += '<details class="raw"><summary>사진 보기</summary><img class="ocr-img" src="' + res.thumb + '" alt="캡쳐 사진"></details>';
           h += '<details class="raw"><summary>읽은 글자 보기 (' + rows.length + '줄)</summary><pre>' + esc(rows.map(function (r) { return r.text; }).join('\n')) + '</pre></details>';
@@ -4380,8 +4425,10 @@
             h += '<label class="fld"><span>어떻게 넣을까요?</span><select class="inp" data-o="scope"><option value="base"' + (st.opt.scope === 'base' ? ' selected' : '') + '>매달 예산으로</option><option value="month"' + (st.opt.scope === 'month' ? ' selected' : '') + '>' + P.label + '(' + md(P.start) + '~' + md(P.end) + ')에만</option></select></label>';
             label = '예산에 넣기';
           } else if (st.kind === 'stocks') {
-            h += '<div class="row2"><label class="fld"><span>증권 계좌</span><select class="inp" data-o="acc">' + accOptions(st.opt.acc, '계좌 미지정') + '</select></label>' +
+            h += '<div class="row2"><label class="fld"><span>증권 계좌</span><select class="inp" data-o="acc">' + accOptions(st.opt.acc === '_new' ? '' : st.opt.acc, '계좌 미지정') +
+              '<option value="_new"' + (st.opt.acc === '_new' ? ' selected' : '') + '>＋ 새 증권 계좌 만들기</option></select></label>' +
               '<label class="fld"><span>넣는 방법</span><select class="inp" data-o="mode"><option value="merge"' + (st.opt.mode === 'merge' ? ' selected' : '') + '>같은 종목은 새 값으로</option><option value="replace"' + (st.opt.mode === 'replace' ? ' selected' : '') + '>이 계좌 목록을 통째로 바꾸기</option></select></label></div>';
+            if (st.opt.acc === '_new') h += '<label class="fld"><span>새 계좌 이름</span><input class="inp" data-o="newName" value="' + esc(st.opt.newName || '') + '" placeholder="예: 미래에셋 ISA"></label>';
             label = '보유 주식에 넣기';
           } else if (st.kind === 'accounts') label = '자산에 넣기';
           else label = '고정 지출에 넣기';
@@ -4391,7 +4438,18 @@
         }
         api.body.onchange = function (e) {
           var el = e.target;
-          if (el.getAttribute('data-k') === 'on' || (st.kind === 'accounts' && el.getAttribute('data-k') === 'target')) { collect(); draw(); }
+          if (el.getAttribute('data-k') === 'on' || (st.kind === 'accounts' && el.getAttribute('data-k') === 'target') || el.getAttribute('data-o') === 'acc') { collect(); draw(); return; }
+          // 주식: 수량을 넣으면 평균 단가 = 산 돈 ÷ 수량
+          if (st.kind === 'stocks' && el.getAttribute('data-k') === 'qty') {
+            var it = st.items[+el.getAttribute('data-i')];
+            collect();
+            if (it && it.cost > 0 && it.qty > 0 && (!(it.avg > 0) || it.avg === it.avgAuto)) {
+              it.avg = it.avgAuto = Math.round(it.cost / it.qty * 100) / 100;
+              if (it.eval > 0) it.price = Math.round(it.eval / it.qty * 100) / 100;
+              it.qtyHow = '';
+              draw();
+            }
+          }
         };
         function lookupCodes() {
           if (st.kind !== 'stocks') return;
@@ -4408,7 +4466,41 @@
               }).catch(function () { /* 직접 넣으면 돼요 */ });
             });
           });
-          chain.then(function () { $$('[data-k="code"]', api.body).forEach(function (el) { el.placeholder = '코드 (모르면 비워 두세요)'; }); });
+          chain.then(function () {
+            $$('[data-k="code"]', api.body).forEach(function (el) { el.placeholder = '코드 (모르면 비워 두세요)'; });
+            return guessQtys();
+          });
+        }
+        /** 수량이 없는 화면(목록): 평가금액 ÷ 현재가, 또는 가계부에 있던 수량 */
+        function guessQtys() {
+          var chain = Promise.resolve(), changed = false;
+          // 입력칸에도 바로 써 둬요 (다시 그릴 때 칸 값을 읽어 오니까)
+          var put = function (i, k, v) { var el = $('[data-i="' + i + '"][data-k="' + k + '"]', api.body); if (el) el.value = numStr(v, 4); };
+          st.items.forEach(function (it, i) {
+            if (it.qty > 0 || !(it.eval > 0)) return;
+            chain = chain.then(function () {
+              var accSel = st.opt.acc && st.opt.acc !== '_new' ? st.opt.acc : undefined;
+              var had = findStock(it.code, it.name, accSel) || findStock(it.code, it.name);
+              var use = function (q, how, price) {
+                var cur = $('[data-i="' + i + '"][data-k="qty"]', api.body);
+                if (it.qty > 0 || (cur && num(cur.value) > 0)) return;   // 그사이 직접 넣었으면 그대로
+                it.qty = q; it.qtyHow = how; it.qPrice = price || 0;
+                put(i, 'qty', q);
+                if (it.cost > 0) { it.avg = it.avgAuto = Math.round(it.cost / q * 100) / 100; put(i, 'avg', it.avg); }
+                it.price = Math.round(it.eval / q * 100) / 100;
+                changed = true;
+              };
+              var quote = it.code ? fetchQuote({ code: it.code, rcode: it.rcode || '' }) : Promise.reject(new Error('코드 없음'));
+              return quote.then(function (qt) {
+                if ((qt.cur || 'KRW') !== it.cur || !(qt.price > 0)) throw new Error('통화가 달라요');
+                var ratio = it.eval / qt.price, q = Math.round(ratio);
+                if (had && had.qty > 0 && Math.abs(it.eval / had.qty - qt.price) / qt.price < 0.08) return use(had.qty, 'had');
+                if (q >= 1 && Math.abs(ratio - q) <= 0.25) return use(q, 'price', qt.price);
+                it.qGuess = Math.round(ratio * 100) / 100; changed = true;
+              }).catch(function () { if (had && had.qty > 0) use(had.qty, 'had'); });
+            });
+          });
+          return chain.then(function () { if (changed && api.body.isConnected) { collect(); draw(); } });
         }
         delegate(api.body, {
           kind: function (t) { st.kind = t.getAttribute('data-v'); st.items = buildOcrItems(st.kind, rows); draw(); lookupCodes(); },
@@ -4439,15 +4531,35 @@
       if (!n) { toast('분류와 금액을 확인해 주세요'); return 0; }
       toast('예산 ' + n + '개를 넣었어요');
     } else if (st.kind === 'stocks') {
-      var acc = st.opt.acc || '';
+      var noQty = items.filter(function (it) { return (it.name || it.code) && !(it.qty > 0); });
+      if (noQty.length) { toast('‘' + (noQty[0].name || noQty[0].code) + '’ 수량을 넣어 주세요'); return 0; }
+      if (!items.some(function (it) { return it.name || it.code; })) { toast('종목 이름을 넣어 주세요'); return 0; }
+      var acc = st.opt.acc || '', page = st.page || {};
+      if (acc === '_new') {
+        var na = { id: uid(), name: String(st.opt.newName || '').trim() || '새 증권 계좌', group: 'invest', initial: 0, keys: [], perfTarget: 0, hidden: false, order: DB.accounts.length, memo: '', currency: 'KRW',
+          inst: page.kind === 'invest' ? page.inst : '', num: page.acct || '' };
+        DB.accounts.push(na);
+        acc = na.id;
+      } else if (accById(acc)) {
+        // 화면의 증권사·계좌번호를 배워 둬요 (다음 캡쳐부터 이 계좌로)
+        var aa = accById(acc);
+        if (page.acct && !accNums(aa).some(function (x) { return AL.numScore(page.acct, x) >= 2; })) aa.num = (aa.num ? aa.num + ', ' : '') + page.acct;
+        if (!aa.inst && page.inst && page.kind === 'invest') aa.inst = page.inst;
+      }
       if (st.opt.mode === 'replace') DB.stocks = DB.stocks.filter(function (x) { return (x.accountId || '') !== acc; });
-      var added = [];
+      var added = [], stamp = today() + ' ' + hm(new Date());
       items.forEach(function (it) {
         if ((!it.name && !it.code) || !(it.qty > 0)) return;
         if (it.cur !== 'KRW') ensureCurrency(it.cur);
+        var avg = it.avg > 0 ? it.avg : 0;
+        // 평균 단가를 안 넣었거나 짐작한 그대로면: 산 돈 ÷ 수량
+        if (it.cost > 0 && (!(avg > 0) || avg === it.avgAuto)) avg = Math.round(it.cost / it.qty * 100) / 100;
         var ex = findStock(it.code, it.name, acc);
-        if (ex) Object.assign(ex, { qty: it.qty, avg: it.avg || ex.avg, cur: it.cur, curFixed: true, name: it.name || ex.name, code: it.code || ex.code });
-        else { ex = { id: uid(), code: (it.code || '').toUpperCase(), name: it.name, qty: it.qty, avg: it.avg, cur: it.cur, curFixed: true, accountId: acc, price: 0, memo: '' }; DB.stocks.push(ex); }
+        if (ex) Object.assign(ex, { qty: it.qty, avg: avg || ex.avg, cur: it.cur, curFixed: true, name: it.name || ex.name, code: it.code || ex.code });
+        else { ex = { id: uid(), code: (it.code || '').toUpperCase(), name: it.name, qty: it.qty, avg: avg, cur: it.cur, curFixed: true, accountId: acc, price: 0, memo: '' }; DB.stocks.push(ex); }
+        // 캡쳐에 보인 현재가 (인터넷으로 새 값을 받으면 바뀌어요)
+        var shown = it.price > 0 ? it.price : (it.eval > 0 ? it.eval / it.qty : 0);
+        if (shown > 0) { ex.price = Math.round(shown * 100) / 100; ex.pcur = it.cur; ex.priceAt = stamp; }
         added.push(ex); n++;
       });
       if (!n) { toast('종목과 수량을 확인해 주세요'); return 0; }

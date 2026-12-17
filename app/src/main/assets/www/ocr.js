@@ -61,6 +61,7 @@
   // 날짜·시간·계좌번호처럼 금액이 아닌 숫자는 미리 지워요
   function stripNonMoney(s) {
     return String(s)
+      .replace(/[▲△↑]/g, '+').replace(/[▼▽↓]/g, '-')
       .replace(/\d{2,6}-[\d*]{2,6}(-[\d*]{1,8})+|\d*\*+[\d*\-]*/g, ' ')
       .replace(/\d{1,2}:\d{2}(:\d{2})?/g, ' ')
       .replace(/(20\d{2}|\d{2})\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?/g, ' ')
@@ -227,6 +228,15 @@
     return '';
   }
   var STOCK_GENERIC = /^(국내|해외|국내\s*주식|해외\s*주식|미국\s*주식|주식|전체|보유|보유\s*종목|보유\s*주식|종목|잔고|계좌|총|합계|평가|손익|정렬|최신순|이름순|평가금액순|수익률순|내\s*투자|투자|주문|매수|매도|현금|예수금|원화|달러|더보기|편집|관심|알림|홈|검색|메뉴|자산|오늘|어제|일간|실시간|조회|기준|원|주|증권|계좌\s*선택|주식\s*잔고|잔고\s*조회|거래소|코스피|코스닥|KOSPI|KOSDAQ|NASDAQ|NYSE|AMEX|USD|KRW|원화로\s*보기|달러로\s*보기)$/i;
+  // 버튼·메뉴·제목처럼 종목 이름이 아닌 화면 글자 (미래에셋 '보유상품 상세', 'MY ISA' 등)
+  var UI_WORD = /^(보유\s*상품|상품|상세|보유\s*상품\s*상세|종목\s*상세|매수\s*정보|매도\s*정보|상품\s*정보|종목\s*정보|계좌\s*정보|입금\s*계좌|출금\s*계좌|보유\s*현황|거래\s*현황|거래\s*내역|상품\s*전체|상품\s*매수|상품\s*매도|매수|매도|정정|취소|정정\s*취소|주문|호가|차트|관심|관심\s*종목|메뉴|홈|잔고|MY|ISA|IRP|연금|X|닫기|확인|분산\s*투자|국내\s*주식|해외\s*주식|ETF|ETN|ELS|DLS|펀드|채권|RP|리츠|발행\s*어음|중개형|신탁형|일임형|전체\s*보기)$/i;
+  var UI_TAIL = /(조회|신청|계산|설정|안내|보기|현황|내역)$/;
+  function chromeOnly(name) {
+    var ws = String(name).split(/\s+/).filter(Boolean);
+    return ws.length > 0 && ws.every(function (w) { return UI_WORD.test(w) || UI_TAIL.test(w) || STOCK_GENERIC.test(w); });
+  }
+  var KIND_TAG = /^(국내\s*|해외\s*)?(주식|ETF|ETN|ELS|DLS|펀드|채권|RP|리츠)$/i;
+  var ACCT_NO = /\d{2,6}-[\d*]{2,6}-[\d*]{1,8}/;
   var NOT_STOCK_ROW = /예수금|주문\s*가능\s*(금액|현금)|출금\s*가능|총\s*평가|총\s*매입|총\s*손익|합계|계좌\s*번호|평가\s*금액\s*합계|총\s*자산|순\s*자산|내\s*투자|기준\s*환율|환율/;
 
   function stockName(txt) {
@@ -245,10 +255,13 @@
       .replace(/\s+/g, ' ').trim();
     return { name: name, code: code };
   }
-  function isNameRow(r) {
-    if (NOT_STOCK_ROW.test(r.text)) return false;
+  function isNameRow(r, i, rows) {
+    if (NOT_STOCK_ROW.test(r.text) || ACCT_NO.test(r.text)) return false;
     var n = stockName(r.text).name;
-    if (!hasName(n) || STOCK_GENERIC.test(n)) return false;
+    if (!hasName(n) || STOCK_GENERIC.test(n) || chromeOnly(n)) return false;
+    // 계좌번호 바로 위 줄은 예금주 이름 (예: 홍길동 / 미래에셋증권 010-…). 종류 표시(주식) 바로 아래 줄은 빼고요
+    if (rows && !/\d/.test(r.text) && !(rows[i - 1] && KIND_TAG.test(rows[i - 1].text.trim())) &&
+      [1, 2].some(function (d) { return rows[i + d] && ACCT_NO.test(rows[i + d].text); })) return false;
     if (labelOf(r.text) && !moneyTokens(r.text).length && !/\d/.test(n)) {
       // 머리글 줄 (예: '평가금액 수익률')
       var leftover = r.text;
@@ -259,7 +272,17 @@
   }
   function finishStock(s) {
     var q = s.qty, f = function (x) { return isFinite(x) && x > 0; };
-    if (!f(s.avg) && f(s.buy) && f(q)) s.avg = s.buy / q;
+    var close = function (a, b) { return Math.abs(a - b) <= Math.max(2, Math.abs(b) * 0.01); };
+    // 산 돈(원금) = 평가금액 − 손익
+    var cost = NaN;
+    if (f(s.eval) && isFinite(s.pl) && s.pl != null && s.pl !== 0) cost = s.eval - s.pl;
+    else if (f(s.eval) && isFinite(s.rate) && s.rate != null && s.rate > -100 && s.rate !== 0) cost = s.eval / (1 + s.rate / 100);
+    if (!f(s.avg) && f(s.buy) && f(q)) {
+      // 미래에셋처럼 '매입금액' 자리에 1주 값(평균 단가)을 보여 주는 화면도 있어요
+      if (f(cost) && q !== 1 && close(s.buy * q, cost) && !close(s.buy, cost)) s.avg = s.buy;
+      else s.avg = s.buy / q;
+    }
+    if (!f(cost) && f(s.buy)) cost = f(s.avg) && f(q) && s.avg === s.buy && q !== 1 ? s.buy * q : s.buy;
     if (!f(s.price) && f(s.eval) && f(q)) s.price = s.eval / q;
     if (!f(q) && f(s.eval) && f(s.price)) q = s.qty = Math.round(s.eval / s.price * 10000) / 10000;
     if (!f(s.avg) && f(s.eval) && isFinite(s.pl) && s.pl !== 0 && f(q)) s.avg = (s.eval - s.pl) / q;
@@ -267,7 +290,10 @@
     var dec = s.cur === 'USD' ? 100 : 1;
     if (f(s.avg)) s.avg = Math.round(s.avg * dec) / dec;
     if (f(s.price)) s.price = Math.round(s.price * dec) / dec;
-    return { name: s.name, code: s.code || '', qty: f(q) ? q : 0, avg: f(s.avg) ? s.avg : 0, price: f(s.price) ? s.price : 0, cur: s.cur, eval: f(s.eval) ? s.eval : 0 };
+    if (!f(cost) && f(s.avg) && f(q)) cost = s.avg * q;
+    return { name: s.name, code: s.code || '', qty: f(q) ? q : 0, avg: f(s.avg) ? s.avg : 0, price: f(s.price) ? s.price : 0, cur: s.cur, eval: f(s.eval) ? s.eval : 0,
+      cost: f(cost) ? Math.round(cost * dec) / dec : 0, pl: isFinite(s.pl) && s.pl != null ? s.pl : (f(cost) && f(s.eval) ? Math.round((s.eval - cost) * dec) / dec : 0),
+      rate: isFinite(s.rate) && s.rate != null ? s.rate : 0 };
   }
   /** 머리글(종목명·수량·평균단가…)이 있는 표 모양 화면 */
   function stocksTable(rows) {
@@ -340,14 +366,20 @@
   /** 종목마다 카드처럼 보여주는 화면 (토스증권·증권사 앱 '내 주식') */
   function stocksCards(rows) {
     var starts = [];
-    rows.forEach(function (r, i) { if (isNameRow(r)) starts.push(i); });
+    rows.forEach(function (r, i) { if (isNameRow(r, i, rows)) starts.push(i); });
+    // 종목마다 '주식'·'ETF' 표시가 붙은 화면(미래에셋)은 그 바로 아래 줄만 종목 이름
+    var tags = [], tagged = [];
+    rows.forEach(function (r, i) { if (KIND_TAG.test(r.text.trim())) { tags.push(i); if (starts.indexOf(i + 1) >= 0) tagged.push(i + 1); } });
+    if (tagged.length && tagged.length === tags.length) starts = tagged;
     var out = [];
     starts.forEach(function (st, k) {
-      var end = Math.min(k + 1 < starts.length ? starts[k + 1] : rows.length, st + 5);
-      var seg = rows.slice(st, end);
+      // 이름표 붙은 숫자는 다음 종목 전까지 (상세 화면은 이름과 숫자 사이에 계좌 줄이 끼어 있어요)
+      var end = Math.min(k + 1 < starts.length ? starts[k + 1] : rows.length, st + 16);
+      for (var e = st + 1; e < end; e++) if (NOT_STOCK_ROW.test(rows[e].text)) { end = e; break; }
+      var seg = rows.slice(st, end), near = rows.slice(st, Math.min(end, st + 5));
       var nm = stockName(rows[st].text);
       var s = { name: nm.name, code: nm.code, cur: 'KRW' };
-      var joined = seg.map(function (r) { return r.text; }).join('\n');
+      var joined = stripNonMoney(seg.map(function (r) { return r.text; }).join('\n'));
       if (/\$|USD|달러/.test(joined)) s.cur = 'USD';
       // 이름표가 붙은 숫자
       seg.forEach(function (r) {
@@ -369,18 +401,23 @@
         var before = txt.slice(Math.max(0, t.i - 10), t.i);
         return !!labelOf(before);
       };
-      seg.forEach(function (r) {
+      near.forEach(function (r) {
         var txt = stripNonMoney(r.text);
-        tokens(r.text).forEach(function (t) {
+        var tk = tokens(r.text);
+        tk.forEach(function (t, j) {
           if (labeled(txt, t)) return;
+          var money = t.kind === 'won' || t.kind === 'usd' || (t.kind === 'num' && /,|\./.test(t.raw));
+          // '6,490원 (19.72%)' 처럼 바로 뒤에 % 가 붙은 금액은 손익 (부호는 % 를 따라요)
+          var nx = tk[j + 1], pctNext = money && nx && nx.kind === 'pct' && /^[\s(]*$/.test(txt.slice(t.i + t.raw.length, nx.i).replace(/[+\-−]/g, ''));
           if (t.kind === 'qty') { if (s.qty == null) s.qty = Math.abs(t.v); }
           else if (t.kind === 'pct') { if (s.rate == null) s.rate = t.v; }
-          else if ((t.kind === 'won' || t.kind === 'usd' || (t.kind === 'num' && /,|\./.test(t.raw))) && (t.neg || t.plus)) { if (s.pl == null) s.pl = t.v; }
+          else if (money && pctNext && !t.neg && !t.plus) { if (s.pl == null) s.pl = nx.v < 0 ? -Math.abs(t.v) : Math.abs(t.v); }
+          else if (money && (t.neg || t.plus)) { if (s.pl == null) s.pl = t.v; }
           else if (t.kind === 'won' || t.kind === 'usd' || (t.kind === 'num' && /,/.test(t.raw))) { if (s.eval == null) s.eval = Math.abs(t.v); }
         });
       });
       var f = finishStock(s);
-      if (f.qty || f.eval) out.push(f);
+      if (f.qty || f.eval || (f.price && f.avg)) out.push(f);
     });
     return out;
   }
@@ -399,7 +436,7 @@
   function guessKind(rows) {
     var txt = rows.map(function (r) { return r.text; }).join('\n');
     var score = {
-      stocks: (txt.match(/수익률|평가\s*손익|평균\s*단가|평단|보유\s*수량|현재가|\d\s*주(?![가-힣])/g) || []).length,
+      stocks: (txt.match(/수익률|평가\s*손익|평균\s*단가|평단|보유\s*수량|현재가|매입\s*금액|보유\s*현황|보유\s*상품|\d\s*주(?![가-힣])/g) || []).length,
       budget: (txt.match(/예산|남은\s*금액|목표|한도/g) || []).length * 2,
       fixed: (txt.match(/자동\s*이체|정기\s*결제|구독|매\s*(월|달)|결제\s*예정|납부일|출금일/g) || []).length * 2,
       accounts: (txt.match(/통장|계좌|잔액|입출금|예금|적금|저축|CMA|은행|뱅크/g) || []).length
