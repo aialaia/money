@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">가계부</string>
+    <string name="widget_name">카드 실적</string>
+    <string name="widget_desc">카드별 이번 달 실적과 남은 금액을 보여줘요</string>
 </resources>

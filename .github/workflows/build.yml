@@ -2,7 +2,7 @@ name: APK 만들기
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dev ]
   workflow_dispatch:
 
 permissions:
@@ -23,8 +23,12 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: 파서 테스트
-        run: node tests/parser.test.js
+      - name: 자동 인식·엑셀·캡쳐 인식 테스트
+        run: |
+          for f in tests/*.test.js; do
+            echo "== $f"
+            node "$f" || exit 1
+          done
 
       - name: 서명 비밀번호 확인
         env:
@@ -50,7 +54,9 @@ jobs:
           name: gagyebu-apk
           path: out/gagyebu.apk
 
+      # dev 브랜치는 빌드 확인만 하고, main 에 올릴 때만 릴리스를 만들어요
       - name: 릴리스에 올리기
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
