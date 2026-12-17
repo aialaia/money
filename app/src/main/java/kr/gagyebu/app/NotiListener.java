@@ -12,8 +12,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 
 /**
- * 카카오톡 알림톡, 은행·카드 앱, 장문 문자(LMS) 알림을 읽어
- * 금액과 금융 단어가 함께 있는 것만 '자동 인식 대기' 목록에 담습니다.
+ * 은행·카드·증권 앱, 카카오톡 금융 채널(알림톡), 장문 문자(LMS) 알림을 읽어
+ * 입출금·결제 내용만 '자동 인식 대기' 목록에 담습니다. (FinFilter 참고)
  */
 public class NotiListener extends NotificationListenerService {
     private static final LinkedHashMap<String, Long> RECENT = new LinkedHashMap<>();
@@ -37,7 +37,11 @@ public class NotiListener extends NotificationListenerService {
             String body = !big.isEmpty() ? big : (!msg.isEmpty() ? msg : text);
             if (body.isEmpty()) return;
             String full = title.isEmpty() ? body : title + "\n" + body;
-            if (!FinFilter.looksFinancial(full)) return;
+            boolean group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+                    || ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null;
+            String label = appLabel(pkg);
+            // 은행·카드·증권 앱과 카카오톡 금융 채널, 금융기관 문자만 담아요 (친구 대화·단톡방은 빼요)
+            if (!FinFilter.acceptNotification(pkg, label, title, body, group)) return;
 
             String key = pkg + "|" + body;
             long now = System.currentTimeMillis();
@@ -51,7 +55,7 @@ public class NotiListener extends NotificationListenerService {
                     it.remove();
                 }
             }
-            if (Store.addPending(this, "noti", appLabel(pkg), pkg, full, sbn.getPostTime())) {
+            if (Store.addPending(this, "noti", FinFilter.KAKAO.equals(pkg) && !title.isEmpty() ? title : label, pkg, full, sbn.getPostTime())) {
                 MainActivity.notifyNewPending();
             }
         } catch (Throwable ignored) {

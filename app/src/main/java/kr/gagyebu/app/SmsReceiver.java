@@ -6,7 +6,7 @@ import android.content.Intent;
 import android.provider.Telephony;
 import android.telephony.SmsMessage;
 
-/** 문자가 오면 금융 문자만 골라 '자동 인식 대기' 목록에 담습니다. */
+/** 문자가 오면 금융기관이 보낸 입출금·결제 문자만 골라 '자동 인식 대기' 목록에 담습니다. */
 public class SmsReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -23,7 +23,7 @@ public class SmsReceiver extends BroadcastReceiver {
                 if (b != null) sb.append(b);
             }
             String body = sb.toString();
-            if (FinFilter.looksFinancial(body)) {
+            if (FinFilter.acceptSms(sender, body)) {
                 if (Store.addPending(context, "sms", sender, "", body, System.currentTimeMillis())) {
                     MainActivity.notifyNewPending();
                 }

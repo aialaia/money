@@ -74,6 +74,45 @@
     return '';
   }
 
+  /**
+   * 문자에 보이는 계좌번호 (가린 것 포함): 352-****-1234-12, 110-***-123456, 1002***123456, ***123456
+   * 날짜·전화번호는 빼요
+   */
+  function findAcctNo(text) {
+    var s = String(text || ''), m, re;
+    re = /[\d*][\d*\-]{4,22}[\d*]/g;
+    while ((m = re.exec(s))) {
+      var t = m[0], digits = t.replace(/[^\d]/g, '').length;
+      if (t.indexOf('*') < 0 || digits < 3 || t.length < 6) continue;
+      if (/^\d\*\d\*$/.test(t)) continue;
+      return t;
+    }
+    re = /\d[\d\-]{6,22}\d/g;
+    while ((m = re.exec(s))) {
+      var u = m[0], hy = (u.match(/-/g) || []).length;
+      if (hy < 2 || u.replace(/[^\d]/g, '').length < 9) continue;
+      if (/^20\d{2}-\d{1,2}-\d{1,2}$/.test(u)) continue;
+      if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(u)) continue;
+      return u;
+    }
+    return '';
+  }
+
+  // 할부 개월 (일시불이면 1)
+  function findMonths(flat) {
+    if (/일시불/.test(flat)) return 1;
+    var m = flat.match(/할부\s*\(?\s*(\d{1,2})\s*(?:개월|\)|회)?/) || flat.match(/\(?\s*(\d{1,2})\s*개월\s*\)?/);
+    if (m) { var n = +m[1]; if (n >= 2 && n <= 36) return n; }
+    return 1;
+  }
+
+  // 입출금·결제 내용인지 (이 말이 하나도 없으면 금융 안내·광고로 보고 넣지 않아요)
+  var TX_RE = /승인|출금|입금|이체|결제|취소|환불|납부|인출|지급|매수|매도|체결|급여|사용|구매|판매|송금|보냈|받았|충전/;
+  // 카드사 결제 예정(청구) 안내
+  var BILL_RE = /결제\s*예정|청구\s*(금액|예정|서)|이용\s*대금\s*(안내|명세)|명세서|결제하실\s*금액|결제\s*금액\s*안내|결제일\s*안내|출금\s*예정\s*금액/;
+  // 은행에서 카드값이 빠져나간 문자
+  var CARD_PAY_RE = /(카드|체크)\s*(대금|값)|결제\s*대금|카드\s*결제\s*(출금|대금)/;
+
   function findAmount(flat) {
     var re = /(\d{1,3}(?:,\d{3})+|\d+)(\s*원)?/g;
     var m, cands = [], balance = null;
@@ -273,7 +312,8 @@
       ok: false, type: 'expense', cancel: false, ignore: false, reason: '', trade: false,
       amount: 0, balance: null, date: '', time: '', inst: '', instKind: '', tail: '',
       counterInst: '', merchant: '', hash: hash(raw),
-      fcur: '', famt: 0, tradeInfo: null
+      fcur: '', famt: 0, tradeInfo: null,
+      acct: '', months: 1, bill: false, cardPay: false, cardInst: ''
     };
 
     if (/\(광고\)|\[광고\]|광고\s*\)/.test(flat)) { res.ignore = true; res.reason = '광고 문자'; }
@@ -287,6 +327,7 @@
       if (insts.length > 1) res.counterInst = insts[1].name;
     }
     res.tail = findTail(flat);
+    res.acct = findAcctNo(flat);
 
     res.cancel = /취소/.test(flat) && !/취소\s*(가능|시)/.test(flat);
     res.trade = /매수|매도|체결/.test(flat) || (/구매|판매/.test(flat) && QTY_RE.test(flat) && /증권|주당|주식/.test(flat + ' ' + senderText));
@@ -304,12 +345,32 @@
     res.merchant = findMerchant(text);
     if (res.counterInst && res.merchant === '') res.merchant = res.counterInst;
     if (res.trade) res.tradeInfo = findTrade(text, flat);
+    var cardI = insts.filter(function (x) { return x.kind === 'card'; })[0];
+    var bankI = insts.filter(function (x) { return x.kind === 'bank'; })[0];
+    // 카드값 출금: 은행 문자에 카드사 이름 + 출금 (또는 카드사 '결제대금 출금' 안내)
+    if (cardI && !res.trade && !/승인|사용/.test(flat) && /출금|자동\s*이체|인출|결제\s*되었|결제\s*완료/.test(flat) &&
+        (bankI || CARD_PAY_RE.test(flat)) && !/예정/.test(flat)) {
+      res.cardPay = true; res.cardInst = cardI.name; res.type = 'expense'; res.cancel = false;
+      if (bankI) { res.inst = bankI.name; res.instKind = 'bank'; res.counterInst = cardI.name; }
+      else { res.inst = cardI.name; res.instKind = 'card'; res.counterInst = ''; }
+    }
+    // 카드 결제 예정 안내 (아직 빠져나간 돈이 아니에요)
+    if (!res.cardPay && !res.trade && BILL_RE.test(flat) && !/승인(?!\s*금액)|사용\s*승인/.test(flat)) {
+      res.bill = true; res.type = 'expense'; res.cancel = false;
+      if (cardI) { res.cardInst = cardI.name; res.inst = cardI.name; res.instKind = 'card'; }
+      if (!/\d{1,2}\s*[\/.]\s*\d{1,2}|\d{1,2}\s*월\s*\d{1,2}\s*일|20\d{2}\s*[.\/-]/.test(flat)) res.date = '';
+    }
+    if (res.instKind === 'card' && res.type === 'expense' && !res.bill && !res.cardPay) res.months = findMonths(flat);
+    if (!res.ignore && !res.bill && !TX_RE.test(flat)) { res.ignore = true; res.reason = '입출금 내용이 아니에요'; }
+    if (!res.ignore && !res.bill && /예정/.test(flat) && !/승인|출금\s*(되었|됐|완료)|입금\s*(되었|됐|완료)|체결/.test(flat) && /(출금|이체|납부|결제)\s*예정/.test(flat)) {
+      res.ignore = true; res.reason = '아직 빠져나가지 않은 예정 안내예요';
+    }
     res.ok = (res.amount > 0 || res.famt > 0 || (res.tradeInfo && res.tradeInfo.qty > 0)) && !res.ignore;
     if (!res.amount && !res.ignore) res.reason = res.famt ? '외화 금액이에요 (환율로 원화를 계산해요)' : '금액을 찾지 못했어요';
     return res;
   }
 
-  var api = { parse: parse, hash: hash, cleanMerchant: cleanMerchant, findForeign: findForeign, findTrade: findTrade, INSTS: INSTS };
+  var api = { parse: parse, hash: hash, cleanMerchant: cleanMerchant, findForeign: findForeign, findTrade: findTrade, findInsts: findInsts, findAcctNo: findAcctNo, findTail: findTail, INSTS: INSTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FinParser = api;
 })(this);

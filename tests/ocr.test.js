@@ -35,6 +35,8 @@ t('계좌: 은행 앱 홈 화면', () => {
   assert.strictEqual(by['KB국민 ONE통장'].amount, 523000);
   assert.strictEqual(by['우리은행'].amount, 3450000);
   assert.strictEqual(by['우리은행'].tail, '3456');
+  assert.strictEqual(by['우리은행'].num, '1002-***-123456');
+  assert.strictEqual(by['토스뱅크 통장'].num, '');
   assert.strictEqual(by['총 자산'].total, true);
   assert.strictEqual(by['카카오뱅크 입출금통장'].amount, 88000);
   assert.ok(near(by['외화통장 USD'].amount, 1250.3));

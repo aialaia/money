@@ -3,8 +3,11 @@
 
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
-    <!-- 주식 현재가·환율을 가져올 때만 써요 (가계부 내용은 보내지 않아요) -->
+    <!-- 주식 현재가·환율·새 버전 확인에만 써요 (가계부 내용은 보내지 않아요) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 잔액 부족 알림 (휴대폰을 다시 켜도 알림 일정을 다시 맞춰요) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature
         android:name="android.hardware.telephony"
@@ -46,6 +49,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/perf_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".AlertReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
 
         <receiver

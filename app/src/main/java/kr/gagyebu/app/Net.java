@@ -11,7 +11,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 주식 현재가·환율처럼 API 키 없이 공개된 정보만 가져옵니다.
+ * 주식 현재가·환율·새 버전 번호처럼 API 키 없이 공개된 정보만 가져옵니다.
  * 가계부 내용은 보내지 않고, 정해 둔 주소(아래 목록)에만 연결해요.
  */
 final class Net {
@@ -24,7 +24,9 @@ final class Net {
             "query2.finance.yahoo.com",
             "open.er-api.com",
             "api.frankfurter.app",
-            "api.frankfurter.dev"
+            "api.frankfurter.dev",
+            // 새 버전 확인 (깃허브에 올라온 최신 버전 번호만 봐요)
+            "api.github.com"
     ));
     private static final int MAX_BYTES = 1024 * 1024;
 

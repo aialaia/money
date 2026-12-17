@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
     private static final int REQ_OPEN_DATA = 15;
     private static final int REQ_OCR = 16;
     private static final int REQ_SMS = 21;
+    private static final int REQ_NOTI = 22;
     private static final long MAX_IMPORT = 40L * 1024 * 1024;
     private static final String PREFS = "app";
     private static final String KEY_TREE = "backupTree";
@@ -232,6 +233,11 @@ public class MainActivity extends Activity {
         return o.toString();
     }
 
+    private boolean notifAllowed() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false;
+        return NotificationManagerCompat.from(this).areNotificationsEnabled();
+    }
+
     private boolean hasSms() {
         return checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
                 && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
@@ -242,6 +248,8 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_SMS) {
             emit("smsPermission", "{\"granted\":" + hasSms() + "}");
+        } else if (requestCode == REQ_NOTI) {
+            emit("notifPerm", "{\"granted\":" + notifAllowed() + "}");
         }
     }
 
@@ -452,7 +460,7 @@ public class MainActivity extends Activity {
                     String addr = c.getString(0);
                     String body = c.getString(1);
                     long date = c.getLong(2);
-                    if (body != null && FinFilter.looksFinancial(body)
+                    if (body != null && FinFilter.acceptSms(addr, body)
                             && Store.addPending(this, "sms", addr == null ? "" : addr, "", body, date)) {
                         added++;
                     }
@@ -473,13 +481,26 @@ public class MainActivity extends Activity {
                 String id = c.getString(0);
                 long date = c.getLong(1) * 1000L;
                 String body = mmsText(cr, id);
-                if (!body.isEmpty() && FinFilter.looksFinancial(body)
-                        && Store.addPending(this, "sms", "", "", body, date)) {
+                String from = mmsFrom(cr, id);
+                if (!body.isEmpty() && FinFilter.acceptSms(from, body)
+                        && Store.addPending(this, "sms", from, "", body, date)) {
                     added++;
                 }
             }
         }
         return added;
+    }
+
+    /** 장문 문자를 보낸 번호 (type 137 = 보낸 사람) */
+    private static String mmsFrom(ContentResolver cr, String mmsId) {
+        try (Cursor a = cr.query(Uri.parse("content://mms/" + mmsId + "/addr"), new String[]{"address"}, "type=137", null, null)) {
+            if (a != null && a.moveToFirst()) {
+                String v = a.getString(0);
+                return v == null || v.contains("insert-address-token") ? "" : v;
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 
     private static String mmsText(ContentResolver cr, String mmsId) {
@@ -860,6 +881,46 @@ public class MainActivity extends Activity {
             String t = launchTab;
             launchTab = null;
             return t == null ? "" : t;
+        }
+
+        /** 잔액 부족 알림 일정: [{id, at, title, text}] */
+        @JavascriptInterface
+        public void setAlerts(String json) {
+            AlertReceiver.schedule(getApplicationContext(), json);
+        }
+
+        /** 휴대폰 알림을 띄울 수 있는지: granted / denied */
+        @JavascriptInterface
+        public String notifPermission() {
+            return notifAllowed() ? "granted" : "denied";
+        }
+
+        @JavascriptInterface
+        public void requestNotifPermission() {
+            runOnUiThread(() -> {
+                if (notifAllowed()) {
+                    emit("notifPerm", "{\"granted\":true}");
+                } else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTI);
+                } else {
+                    emit("notifPerm", "{\"granted\":false}");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openNotifSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                    startActivity(i);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
         }
 
         @JavascriptInterface

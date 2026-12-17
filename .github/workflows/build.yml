@@ -23,12 +23,17 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: 자동 인식·엑셀·캡쳐 인식 테스트
+      - name: 자동 인식·계좌·엑셀·캡쳐 인식 테스트
         run: |
           for f in tests/*.test.js; do
             echo "== $f"
             node "$f" || exit 1
           done
+
+      - name: 문자·알림 거르기 테스트
+        run: |
+          javac -encoding UTF-8 -d /tmp/ff app/src/main/java/kr/gagyebu/app/FinFilter.java tests/FinFilterTest.java
+          java -Dfile.encoding=UTF-8 -cp /tmp/ff FinFilterTest
 
       - name: 서명 비밀번호 확인
         env:

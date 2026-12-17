@@ -142,9 +142,12 @@
     var label = function (txt) {
       return clean(txt).replace(/(잔액|출금\s*가능\s*(금액)?|이체|송금|보내기|자세히|더보기|조회|원)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
     };
+    var lastMoney = -1;
     rows.forEach(function (r, i) {
       var toks = moneyTokens(r.text).filter(function (t) { return t.kind === 'won' || t.kind === 'usd' || /,/.test(t.raw); });
       if (!toks.length) return;
+      var prevMoney = lastMoney;
+      lastMoney = i;
       var name = label(r.text);
       // 이름이 위 줄에 따로 있는 화면 (이름 / 계좌번호 / 금액)
       for (var k = i - 1; (!hasName(name) || ACC_GENERIC.test(name.replace(/\s/g, ''))) && k >= Math.max(0, i - 3); k--) {
@@ -154,12 +157,18 @@
       }
       if (!hasName(name) || ACC_GENERIC.test(name.replace(/\s/g, ''))) return;
       var t = toks[toks.length - 1];
-      var tail = '';
-      for (var j = Math.max(0, i - 2); j <= Math.min(rows.length - 1, i + 1) && !tail; j++) {
-        var am = rows[j].text.match(/\d{2,6}-[\d*]{2,6}-[\d*]*?(\d{3,4})(?!\d)|\*+\s*(\d{3,4})(?!\d)/);
-        if (am) tail = am[1] || am[2];
+      // 계좌번호 (가린 것 포함): 이름 위아래 줄에서 찾아요
+      var tail = '', num = '';
+      var nextFree = rows[i + 1] && !moneyTokens(rows[i + 1].text).length ? i + 1 : i;
+      for (var j = Math.max(0, i - 2, prevMoney + 1); j <= nextFree && !num && !ACC_TOTAL.test(name); j++) {
+        var am = rows[j].text.match(/\d{2,6}-[\d*]{2,8}(?:-[\d*]{1,8}){0,2}|\d{3,6}\*+\d{2,6}|\*{2,}\s*\d{3,6}/);
+        if (am && /\d{2}[^\d]*$/.test(am[0]) && !/^20\d{2}-\d{1,2}-\d{1,2}$/.test(am[0])) {
+          num = am[0].replace(/\s/g, '');
+          var tm = num.match(/(\d{3,4})$/);
+          tail = tm ? tm[1] : '';
+        }
       }
-      out.push({ name: name.slice(0, 30), amount: t.v, cur: t.kind === 'usd' ? 'USD' : 'KRW', tail: tail, total: ACC_TOTAL.test(name) });
+      out.push({ name: name.slice(0, 30), amount: t.v, cur: t.kind === 'usd' ? 'USD' : 'KRW', tail: tail, num: num, total: ACC_TOTAL.test(name) });
     });
     return dedupe(out, function (x) { return x.name + '|' + x.amount; });
   }

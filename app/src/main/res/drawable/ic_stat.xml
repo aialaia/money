@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 상태 표시줄 알림 아이콘 (지갑 모양, 한 색) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,6.5C4,5.12 5.12,4 6.5,4H17a1,1 0,0 1,1 1v1.5H6.5a0.5,0.5 0,0 0,0 1H19a1,1 0,0 1,1 1V18a2,2 0,0 1,-2 2H6.5A2.5,2.5 0,0 1,4 17.5V6.5ZM16.5,12.25a1.25,1.25 0,1 0,0 2.5a1.25,1.25 0,1 0,0 -2.5Z" />
+</vector>
