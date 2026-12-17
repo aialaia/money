@@ -503,3 +503,6 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .loan-card .hint { display: block; margin-top: 6px; }
 .loan-prev .hint { display: block; background: var(--primary-soft); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
 .type-inp { margin-top: 8px; }
+.net-loan { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--sub); }
+.net-loan small { font-size: 11px; }
+.net-loan .link { font-size: 12.5px; padding: 0; }

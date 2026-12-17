@@ -1627,19 +1627,25 @@
   }
   function renderAssets(v) {
     var bal = computeBalances();
-    var assets = 0, debts = 0, noRate = false;
+    var assets = 0, debts = 0, loans = 0, noRate = false;
     DB.accounts.forEach(function (a) {
       if (a.hidden) return;
       var b = accKrw(a, bal[a.id] || 0);
       if ((a.currency && a.currency !== 'KRW' && !curRate(a.currency)) || fxNoRate(a)) noRate = true;
-      if (groupOf(a.group).liability) debts += b; else assets += b;
+      if (isLoan(a)) loans += b;
+      else if (groupOf(a.group).liability) debts += b; else assets += b;
     });
     var SS = stocksSummary();
+    // 대출은 순자산에서 빼고 따로 보여요 ('대출까지 합쳐 보기'로 바꿀 수 있어요)
+    var withL = !!DB.settings.netWithLoans, net = assets + debts + SS.evalK + (withL ? loans : 0);
     var now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
     var prev = nextYM(y, m, -1);
     var h = '<div class="sticky">' + topbar('자산', '', { tools: '<button class="icon-btn" data-act="transfer" aria-label="이체하기">⇄</button><button class="icon-btn" data-act="addAccount" aria-label="자산 추가">' + IC.plus + '</button>' }) + '</div><div class="content">';
-    h += '<div class="card net"><span>순자산</span><b>' + won(assets + debts + SS.evalK) + '원</b>' +
-      '<div class="net-sub"><span>자산 <b class="inc">' + won(assets) + '</b></span>' + (SS.n ? '<span>주식 <b class="inc">' + won(SS.evalK) + '</b></span>' : '') + '<span>부채 <b class="exp">' + won(debts) + '</b></span></div>' +
+    h += '<div class="card net"><span>순자산' + (loans ? ' <small class="muted">' + (withL ? '대출 포함' : '대출 빼고') + '</small>' : '') + '</span><b class="' + (net < 0 ? 'exp' : '') + '">' + won(net) + '원</b>' +
+      '<div class="net-sub"><span>자산 <b class="inc">' + won(assets) + '</b></span>' + (SS.n ? '<span>주식 <b class="inc">' + won(SS.evalK) + '</b></span>' : '') +
+      (debts || !loans ? '<span>' + (loans ? '카드값' : '부채') + ' <b class="exp">' + won(debts) + '</b></span>' : '') + '</div>' +
+      (loans ? '<div class="net-loan"><span>🧾 대출 <b class="exp">' + won(loans) + '</b>' + (withL ? '' : ' <small>따로 봐요</small>') + '</span>' +
+        '<button class="link" data-act="netLoans">' + (withL ? '대출 빼고 보기' : '대출까지 합쳐 보기') + '</button></div>' : '') +
       (noRate ? '<small class="muted">환율이 없는 외화 자산은 합계에서 빠졌어요 (더보기 → 보조 화폐)</small>' : '') + '</div>' +
       '<div class="btn-row"><button class="btn" data-act="addAccount">＋ 자산 추가</button><button class="btn" data-act="addLoan">🧾 대출 추가</button><button class="btn" data-act="transfer">⇄ 이체</button></div>';
     h += '<button class="card stock-card" data-act="openStocks"><span class="sc-t"><b>📈 보유 주식</b><span class="muted">' + (SS.n ? SS.n + '종목 ›' : '추가하기 ›') + '</span></span>' +
@@ -1716,12 +1722,15 @@
       bk.items.sort(function (x, y) {
         return (groupOf(x.group).liability ? 1 : 0) - (groupOf(y.group).liability ? 1 : 0) || AL.typeRank(accType(x)) - AL.typeRank(accType(y)) || gIdx(x.group) - gIdx(y.group);
       });
-      var plus = 0, minus = 0;
-      bk.items.forEach(function (a) { if (a.hidden) return; var v = accKrw(a, bal[a.id] || 0); if (groupOf(a.group).liability) minus += v; else plus += v; });
+      var plus = 0, minus = 0, lmin = 0, withL = !!DB.settings.netWithLoans;
+      bk.items.forEach(function (a) { if (a.hidden) return; var v = accKrw(a, bal[a.id] || 0); if (isLoan(a)) lmin += v; else if (groupOf(a.group).liability) minus += v; else plus += v; });
+      var only = !plus && !minus;   // 대출만 있는 은행은 대출 금액 그대로
+      var tot = plus + minus + (withL || only ? lmin : 0);
       var icon = bk.inst ? ({ bank: '🏦', invest: '📈', card: '💳' }[bk.kind] || '🏦') : groupOf(bk.group).icon;
       h += '<div class="card grp"><div class="grp-head"><span>' + icon + ' ' + esc(bk.inst || groupOf(bk.group).name) + (bk.items.length > 1 ? ' <small>' + bk.items.length + '개</small>' : '') + '</span>' +
-        '<span class="' + (plus + minus < 0 ? 'exp' : '') + '">' + won(plus + minus) + '</span></div>';
-      if (plus && minus) h += '<div class="grp-split"><span>자산 ' + won(plus) + '</span><span class="exp">' + (bk.kind === 'card' ? '카드값 ' : '대출 ') + won(minus) + '</span></div>';
+        '<span class="' + (tot < 0 ? 'exp' : '') + '">' + won(tot) + '</span></div>';
+      if (plus && minus) h += '<div class="grp-split"><span>자산 ' + won(plus) + '</span><span class="exp">카드값 ' + won(minus) + '</span></div>';
+      if (lmin && !only) h += '<div class="grp-split"><span>' + (withL ? '대출 포함 합계' : '합계에서 대출은 빼고 봐요') + '</span><span class="exp">대출 ' + won(lmin) + '</span></div>';
       bk.items.forEach(function (a) { h += accRowHtml(a, bal[a.id] || 0, {}); });
       h += '</div>';
     });
@@ -1927,6 +1936,7 @@
     editTx: function (t) { var tx = DB.transactions.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0]; if (tx) openTxForm(tx); },
     addAccount: function () { openAccountForm(null); },
     addLoan: function () { openAccountForm(null, null, { group: 'loan' }); },
+    netLoans: function () { DB.settings.netWithLoans = !DB.settings.netWithLoans; save(); render(); },
     assetView: function (t) { DB.settings.assetView = t.getAttribute('data-v') === 'group' ? 'group' : 'inst'; save(); render(); },
     goAuto: function () { setTab('settings'); setTimeout(function () { var el = $('#autoSec'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 50); },
     welcomeDone: function () { DB.settings.welcomeDone = true; save(); render(); },
