@@ -549,3 +549,4 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .org-type select.inp { width: auto; min-width: 130px; padding: 6px 28px 6px 10px; font-size: 13px; }
 .org-pk.sv { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-left: 0; }
 .org-pk.sv .org-type { padding-left: 0; }
+.pd-link { display: block; font-size: 13px; margin: 8px 0 4px; padding: 0; }
