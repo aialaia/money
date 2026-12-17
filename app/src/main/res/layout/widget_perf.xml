@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="💳 카드 실적"
-            android:textColor="#1F2430"
+            android:textColor="#2F2A22"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -27,7 +27,7 @@
             android:id="@+id/period"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#7A8394"
+            android:textColor="#8F897C"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -37,7 +37,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="자산 → 카드에서 ‘한 달 실적 목표’를 넣으면 여기에 보여요"
-        android:textColor="#7A8394"
+        android:textColor="#8F897C"
         android:textSize="12sp" />
 
     <LinearLayout
@@ -61,7 +61,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#1F2430"
+                android:textColor="#2F2A22"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -71,7 +71,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:maxLines="1"
-                android:textColor="#7A8394"
+                android:textColor="#8F897C"
                 android:textSize="11sp" />
 
             <TextView
@@ -80,7 +80,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:maxLines="1"
-                android:textColor="#E0473E"
+                android:textColor="#E46A6A"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -127,7 +127,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#1F2430"
+                android:textColor="#2F2A22"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -137,7 +137,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:maxLines="1"
-                android:textColor="#7A8394"
+                android:textColor="#8F897C"
                 android:textSize="11sp" />
 
             <TextView
@@ -146,7 +146,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:maxLines="1"
-                android:textColor="#E0473E"
+                android:textColor="#E46A6A"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -193,7 +193,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#1F2430"
+                android:textColor="#2F2A22"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -203,7 +203,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:maxLines="1"
-                android:textColor="#7A8394"
+                android:textColor="#8F897C"
                 android:textSize="11sp" />
 
             <TextView
@@ -212,7 +212,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:maxLines="1"
-                android:textColor="#E0473E"
+                android:textColor="#E46A6A"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -259,7 +259,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#1F2430"
+                android:textColor="#2F2A22"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -269,7 +269,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:maxLines="1"
-                android:textColor="#7A8394"
+                android:textColor="#8F897C"
                 android:textSize="11sp" />
 
             <TextView
@@ -278,7 +278,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:maxLines="1"
-                android:textColor="#E0473E"
+                android:textColor="#E46A6A"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -325,7 +325,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#1F2430"
+                android:textColor="#2F2A22"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -335,7 +335,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:maxLines="1"
-                android:textColor="#7A8394"
+                android:textColor="#8F897C"
                 android:textSize="11sp" />
 
             <TextView
@@ -344,7 +344,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:maxLines="1"
-                android:textColor="#E0473E"
+                android:textColor="#E46A6A"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -376,7 +376,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:textColor="#7A8394"
+        android:textColor="#8F897C"
         android:textSize="11sp"
         android:visibility="gone" />
 </LinearLayout>

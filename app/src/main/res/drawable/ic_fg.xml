@@ -10,11 +10,11 @@
         android:pathData="M36,38 L72,38 A6,6 0 0 1 78,44 L78,68 A6,6 0 0 1 72,74 L36,74 A6,6 0 0 1 30,68 L30,44 A6,6 0 0 1 36,38 Z" />
     <!-- 지갑 덮개 -->
     <path
-        android:fillColor="#D6E2FF"
+        android:fillColor="#FFF4CC"
         android:pathData="M34,38 L66,30 A4,4 0 0 1 71,34 L71,38 Z" />
     <!-- 똑딱이 -->
     <path
-        android:fillColor="#4A7BF0"
+        android:fillColor="#F0A63A"
         android:pathData="M60,51 L80,51 L80,61 L60,61 A5,5 0 0 1 60,51 Z" />
     <path
         android:fillColor="#FFFFFF"

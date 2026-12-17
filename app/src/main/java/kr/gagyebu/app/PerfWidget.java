@@ -107,10 +107,10 @@ public class PerfWidget extends AppWidgetProvider {
             v.setTextViewText(AMT[i], shortWon(used) + " / " + shortWon(target));
             if (ok) {
                 v.setTextViewText(STATUS[i], "달성 ✓");
-                v.setTextColor(STATUS[i], 0xFF1F9D63);
+                v.setTextColor(STATUS[i], 0xFF33A174);
             } else {
                 v.setTextViewText(STATUS[i], shortWon(target - used) + " 남음");
-                v.setTextColor(STATUS[i], 0xFFE0473E);
+                v.setTextColor(STATUS[i], 0xFFE46A6A);
             }
             v.setViewVisibility(BAR[i], ok ? View.GONE : View.VISIBLE);
             v.setViewVisibility(BAR_OK[i], ok ? View.VISIBLE : View.GONE);

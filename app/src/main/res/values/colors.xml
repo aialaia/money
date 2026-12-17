@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="white">#FFFFFF</color>
-    <color name="bg">#F4F6FA</color>
-    <color name="ic_bg">#4A7BF0</color>
+    <color name="bg">#FFFFFF</color>
+    <color name="ic_bg">#FFD95C</color>
 </resources>
