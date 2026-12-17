@@ -971,7 +971,8 @@
     o = o || {};
     return '<header class="topbar">' +
       (o.prev ? '<button class="icon-btn" data-act="' + o.prev + '" aria-label="이전">' + IC.left + '</button>' : '<span class="tb-pad"></span>') +
-      '<div class="tb-t"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>' +
+      '<div class="tb-t' + (o.pick ? ' tb-pick' : '') + '"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') +
+      (o.pick ? '<input type="date" class="day-pick" value="' + esc(o.pick) + '" aria-label="날짜 고르기">' : '') + '</div>' +
       (o.next ? '<button class="icon-btn" data-act="' + o.next + '" aria-label="다음">' + IC.right + '</button>' : '') +
       '<span class="tb-sp"></span>' + (o.tools || '') + '</header>';
   }
@@ -987,21 +988,33 @@
     return '<div class="empty"><div class="empty-ic">' + icon + '</div>' + msg + (sub ? '<br><small>' + sub + '</small>' : '') + '</div>';
   }
 
+  /** 그 날짜가 들어 있는 기간(달)으로 맞춰요 */
+  function offsetFor(date) {
+    var c = currentYM(), d = parseYmd(date);
+    var guess = (d.getFullYear() * 12 + d.getMonth() + 1) - (c.y * 12 + c.m);
+    for (var k = guess - 1; k <= guess + 1; k++) { var Pk = viewPeriod(k); if (date >= Pk.start && date <= Pk.end) return k; }
+    return guess;
+  }
+  function dayTitle(d) { var dd = parseYmd(d); return (dd.getMonth() + 1) + '월 ' + dd.getDate() + '일 (' + WEEK[dd.getDay()] + ')'; }
   function renderLedger(v) {
     var mode = lview();
+    if (mode === 'daily') { if (!calSel) calSel = today(); viewOffset = offsetFor(calSel); }
     var P = viewPeriod();
     var Y = currentYM().y + yearOffset;
     var n = pendingItems.length;
     var tools = '<button class="icon-btn tb-mail" data-act="openPending" aria-label="자동 인식된 내역">' + IC.mail + (n ? '<i class="tbadge">' + (n > 99 ? '99+' : n) + '</i>' : '') + '</button>' +
       '<button class="icon-btn" data-act="search" aria-label="검색">' + IC.search + '</button>';
-    var title = mode === 'month' ? Y + '년' : mode === 'memo' ? '메모' : P.label;
-    var sub = mode === 'month' || mode === 'memo' ? '' : (DB.settings.monthStartDay > 1 ? md(P.start) + ' ~ ' + md(P.end) : '');
-    var nav = mode === 'memo' ? {} : mode === 'month' ? { prev: 'prevY', next: 'nextY' } : { prev: 'prevP', next: 'nextP' };
+    var title = mode === 'month' ? Y + '년' : mode === 'memo' ? '메모' : mode === 'daily' ? dayTitle(calSel) : P.label;
+    var sub = mode === 'month' || mode === 'memo' ? '' : mode === 'daily' ? parseYmd(calSel).getFullYear() + '년' + (calSel === today() ? ' · 오늘' : '') :
+      (DB.settings.monthStartDay > 1 ? md(P.start) + ' ~ ' + md(P.end) : '');
+    var nav = mode === 'memo' ? {} : mode === 'month' ? { prev: 'prevY', next: 'nextY' } : mode === 'daily' ? { prev: 'prevD', next: 'nextD', pick: calSel } : { prev: 'prevP', next: 'nextP' };
+    if (mode === 'daily' && calSel !== today()) tools = '<button class="mini today-btn" data-act="goToday">오늘</button>' + tools;
     nav.tools = tools;
     var h = '<div class="sticky">' + topbar(title, sub, nav) +
       '<nav class="subtabs">' + LVIEWS.map(function (x) { return '<button data-act="lview" data-v="' + x[0] + '" class="' + (mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</nav>';
     var txs = txInRange(P.start, P.end).sort(txSort);
     if (mode === 'month') { var ys = yearSum(Y); h += sumRowHtml(ys.inc, ys.exp); }
+    else if (mode === 'daily') { var sd = sumOf(txs.filter(function (t) { return t.date === calSel; })); h += sumRowHtml(sd.inc, sd.exp); }
     else if (mode !== 'memo' && mode !== 'cal') { var s = sumOf(txs); h += sumRowHtml(s.inc, s.exp); }
     h += '</div><div class="content' + (mode === 'cal' ? ' flush' : '') + '">';
     if (dataBroken) h += '<div class="card warn-card">저장된 데이터를 읽지 못했어요. <b>더보기 → 백업 파일로 복원</b>을 해 주세요. 복원하기 전까지는 저장되지 않아요.</div>';
@@ -1024,17 +1037,11 @@
 
   // ---------- 일일 ----------
   function dailyHtml(txs) {
-    if (!txs.length) return emptyHtml('📒', '이 달에는 내역이 없어요.', '아래 칸에 “커피 4,000원”처럼 적고 ＋를 눌러 보세요');
-    var byDay = {}, days = [], h = '';
-    txs.forEach(function (t) { if (!byDay[t.date]) { byDay[t.date] = []; days.push(t.date); } byDay[t.date].push(t); });
-    days.forEach(function (d) {
-      var list = byDay[d], s = sumOf(list), dd = parseYmd(d);
-      h += '<section class="dg"><div class="dg-h"><span class="dg-d">' + dd.getDate() + '</span><span class="dg-w wd' + dd.getDay() + '">' + WEEK[dd.getDay()] + '요일</span>' +
-        '<span class="dg-ym">' + dd.getFullYear() + '.' + pad(dd.getMonth() + 1) + '</span><span class="dg-sp"></span>' +
-        (s.inc ? '<span class="inc">' + won(s.inc) + '</span>' : '') + (s.exp ? '<span class="exp">' + won(s.exp) + '</span>' : '') + '</div>' +
-        list.map(function (t) { return txRowHtml(t); }).join('') + '</section>';
-    });
-    return h;
+    var list = txs.filter(function (t) { return t.date === calSel; });
+    var fx = fixedDueMap(calSel, calSel)[calSel];
+    var h = fx ? '<p class="hint">📌 고정 지출 예정: ' + esc(fx.join(', ')) + '</p>' : '';
+    if (!list.length) return h + emptyHtml('📒', '이 날은 내역이 없어요.', '아래 칸에 “커피 4,000원”처럼 적고 ＋를 눌러 보세요');
+    return h + '<div class="card list day-list">' + list.map(function (t) { return txRowHtml(t); }).join('') + '</div>';
   }
 
   // ---------- 달력 ----------
@@ -1153,7 +1160,7 @@
       rows.map(function (r) {
         return '<button class="mrow" data-act="goMonth" data-y="' + Y + '" data-m="' + r.m + '"><span class="m-l"><b>' + r.m + '월</b><small>' + md(r.P.start) + '~' + md(r.P.end) + '</small></span>' +
           '<span class="m-c inc">' + won(r.inc) + '</span><span class="m-c exp">' + won(r.exp) + '<i class="m-bar" style="width:' + Math.round(r.exp / maxExp * 100) + '%"></i></span><span class="m-c"><b>' + won(r.inc - r.exp) + '</b></span></button>';
-      }).join('') + '</div><p class="hint center-t">달을 누르면 그 달 일일 내역으로 가요</p>';
+      }).join('') + '</div><p class="hint center-t">달을 누르면 그 달 달력으로 가요</p>';
   }
 
   // ---------- 결산 ----------
@@ -1294,6 +1301,7 @@
         preset.categoryId = dictCategory(q.memo, 'income');
       } else preset.categoryId = dictCategory(q.memo, 'expense');
     }
+    if (lview() === 'daily' && calSel && calSel !== today()) { preset.date = calSel; preset.time = ''; }
     if (inp) { inp.value = ''; inp.blur(); }
     openTxForm(null, preset);
   }
@@ -1498,12 +1506,17 @@
     prevP: function () { viewOffset--; render(); },
     lview: function (t) { DB.settings.ledgerView = t.getAttribute('data-v'); save(); $('#view').scrollTop = 0; window.scrollTo(0, 0); render(); },
     calDay: function (t) { calSel = t.getAttribute('data-d'); render(); },
+    prevD: function () { calSel = ymd(addDays(parseYmd(calSel || today()), -1)); render(); },
+    nextD: function () { calSel = ymd(addDays(parseYmd(calSel || today()), 1)); render(); },
+    goToday: function () { calSel = today(); render(); },
     prevY: function () { yearOffset--; render(); },
     nextY: function () { yearOffset++; render(); },
     goMonth: function (t) {
       var c = currentYM();
       viewOffset = (+t.getAttribute('data-y')) * 12 + (+t.getAttribute('data-m')) - (c.y * 12 + c.m);
-      DB.settings.ledgerView = 'daily'; save(); window.scrollTo(0, 0); render();
+      var Pm = viewPeriod(), t0 = today();
+      calSel = t0 >= Pm.start && t0 <= Pm.end ? t0 : Pm.start;
+      DB.settings.ledgerView = 'cal'; save(); window.scrollTo(0, 0); render();
     },
     goClose: function () { DB.settings.ledgerView = 'close'; save(); setTab('ledger'); },
     closeXlsx: function () { if (typeof Native.saveZip !== 'function') { toast('앱을 새 버전으로 업데이트해 주세요'); return; } exportXlsx('month'); },
@@ -3575,6 +3588,9 @@
     loadDB();
     delegate($('#view'), VIEW_ACTS);
     $$('#nav button').forEach(function (b) { b.onclick = function () { setTab(b.getAttribute('data-tab')); }; });
+    $('#view').addEventListener('change', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('day-pick') && e.target.value) { calSel = e.target.value; render(); }
+    });
     $('#qAdd').onclick = quickAdd;
     $('#fab').onclick = function () { openTxForm(null, calSel && calSel !== today() ? { date: calSel, time: '' } : {}); };
     $('#qInput').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); quickAdd(); } };
