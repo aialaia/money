@@ -486,3 +486,20 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .fx-row { margin-bottom: 8px; }
 .fx-row .fx-cur { flex: 0 0 44%; }
 .bill-row.total { border-top: 1.5px solid var(--line); margin-top: 2px; }
+
+/* 은행별 보기 · 계좌 종류 · 대출 */
+.view-seg { margin-top: 4px; }
+.acc-type { display: inline-block; font-style: normal; font-size: 10.5px; font-weight: 600; padding: 1px 7px; margin-right: 5px; border-radius: 9px; background: var(--primary-soft); color: var(--primary-ink); vertical-align: 1px; }
+.acc-type.g-saving { background: #e8f4ea; color: #2f6b3a; }
+.acc-type.g-invest { background: #eaf0fb; color: #34508a; }
+.acc-type.g-loan { background: #fdecec; color: #a33b3b; }
+.grp-head small { font-size: 11px; color: var(--sub); font-weight: 400; margin-left: 2px; }
+.grp-split { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--sub); padding: 6px 6px 0; }
+.loan-card .kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 2px; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.loan-card .kv span { color: var(--sub); flex: none; }
+.loan-card .kv b { font-weight: 600; text-align: right; }
+.loan-card .kv small { font-weight: 400; }
+.loan-card .btn-row { margin: 10px 0 0; }
+.loan-card .hint { display: block; margin-top: 6px; }
+.loan-prev .hint { display: block; background: var(--primary-soft); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+.type-inp { margin-top: 8px; }

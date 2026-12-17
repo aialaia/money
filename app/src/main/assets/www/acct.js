@@ -164,11 +164,83 @@
     return md(cy.start) + ' ~ ' + md(cy.end) + ' 쓴 돈 → ' + md(cy.pay) + ' 결제';
   }
 
+  // ================= 계좌 종류 =================
+  /** 자산 종류(group)마다 고를 수 있는 계좌 종류 */
+  var ACC_TYPES = {
+    bank: ['입출금', '파킹통장', '외화통장'],
+    saving: ['정기예금', '적금', '주택청약', '청년도약계좌', '청년희망적금', '연금저축'],
+    invest: ['주식 종합', 'ISA', '연금저축', 'IRP', 'CMA'],
+    loan: ['신용대출', '주택담보대출', '전세자금대출', '마이너스통장', '학자금대출', '자동차 할부', '보험계약대출']
+  };
+  // 같은 은행 안에서 보여 줄 순서
+  var TYPE_ORDER = ['입출금', '파킹통장', '외화통장', '정기예금', '적금', '주택청약', '청년도약계좌', '청년희망적금', '연금저축', 'ISA', 'IRP', '주식 종합', 'CMA',
+    '전세자금대출', '주택담보대출', '신용대출', '마이너스통장', '학자금대출', '자동차 할부', '보험계약대출'];
+  var TYPE_GUESS = [
+    [/청약/, '주택청약'], [/도약/, '청년도약계좌'], [/희망\s*적금/, '청년희망적금'],
+    [/IRP|퇴직\s*연금/i, 'IRP'], [/ISA/i, 'ISA'], [/CMA/i, 'CMA'], [/연금/, '연금저축'],
+    [/마이너스/, '마이너스통장'], [/전세/, '전세자금대출'], [/주택\s*담보|주담대|모기지|보금자리|디딤돌/, '주택담보대출'], [/학자금/, '학자금대출'],
+    [/신용\s*대출|직장인\s*대출/, '신용대출'], [/약관|보험\s*계약/, '보험계약대출'], [/자동차|오토\s*론|차\s*할부/, '자동차 할부'],
+    [/보통\s*예금|저축\s*예금|자유\s*입출|입출금|월급|급여|생활비/, '입출금'],
+    [/적금/, '적금'], [/정기\s*예금|예금/, '정기예금'],
+    [/파킹|세이프\s*박스|모으기|비상금|플러스\s*박스|저금통/, '파킹통장'], [/외화|달러/, '외화통장'],
+    [/종합|위탁|주식/, '주식 종합']
+  ];
+  /** 이름으로 계좌 종류 짐작 (모르면 '') */
+  function guessAccType(name, group) {
+    var s = String(name || '');
+    for (var i = 0; i < TYPE_GUESS.length; i++) if (TYPE_GUESS[i][0].test(s)) return TYPE_GUESS[i][1];
+    if (group === 'bank') return '입출금';
+    return '';
+  }
+  /** 이 계좌 종류가 어느 자산 종류(group)에 들어가는지 */
+  function groupOfType(t, cur) {
+    if (cur && ACC_TYPES[cur] && ACC_TYPES[cur].indexOf(t) >= 0) return cur;
+    var gs = ['bank', 'saving', 'invest', 'loan'];
+    for (var i = 0; i < gs.length; i++) if (ACC_TYPES[gs[i]].indexOf(t) >= 0) return gs[i];
+    return cur || '';
+  }
+  function typeRank(t) { var i = TYPE_ORDER.indexOf(t); return i < 0 ? 50 : i; }
+
+  // ================= 대출 =================
+  var HOUSING_LOANS = ['전세자금대출', '주택담보대출'];
+  /** 오늘부터 만기까지 남은 달 수 (만기를 모르면 0) */
+  function monthsLeft(maturity, today) {
+    if (!maturity) return 0;
+    var d0 = parseYmd(today), d1 = parseYmd(maturity);
+    if (isNaN(d1) || d1 <= d0) return isNaN(d1) ? 0 : 1;
+    return Math.max(1, (d1.getFullYear() - d0.getFullYear()) * 12 + (d1.getMonth() - d0.getMonth()));
+  }
+  /**
+   * 이번 달 낼 돈 (대략): 남은 원금 debt, 연 이자율 L.rate(%), 상환 방식 L.repay
+   *  interest 매달 이자만 / annuity 원리금 균등 / equal 원금 균등. L.monthly 를 적으면 은행이 알려 준 금액으로 계산해요.
+   * @return {debt, interest, principal, total, months, needMat 만기를 알아야 원금을 계산, exact 은행 금액}
+   */
+  function loanPlan(L, debt, today) {
+    L = L || {};
+    var B = Math.max(0, Number(debt) || 0), r = (Number(L.rate) || 0) / 100 / 12, m = Math.round(Number(L.monthly) || 0);
+    var n = monthsLeft(L.maturity, today), interest = Math.round(B * r), principal = 0, exact = false;
+    if (L.paidNow && n > 1) n -= 1;   // 이번 달 낸 뒤에는 다음 달 것
+    var amort = L.repay === 'annuity' || L.repay === 'equal';
+    if (amort) {
+      if (m > 0) { principal = Math.max(0, m - interest); exact = true; }
+      else if (n > 0) {
+        if (L.repay === 'annuity') principal = Math.max(0, (r > 0 ? Math.round(B * r / (1 - Math.pow(1 + r, -n))) : Math.round(B / n)) - interest);
+        else principal = Math.round(B / n);
+      }
+      principal = Math.min(principal, B);
+    } else if (m > 0) { interest = m; exact = true; }
+    return { debt: B, interest: interest, principal: principal, total: interest + principal, months: n, needMat: amort && !m && !n, exact: exact };
+  }
+  /** 이 달 이자 내는 날 */
+  function loanDue(L, y, m) { var d = Math.max(1, Math.min(Number((L || {}).day) || 1, daysInMonth(y, m))); return y + '-' + pad(m) + '-' + pad(d); }
+
   var api = {
     maskOf: maskOf, numScore: numScore, splitNums: splitNums, shortNum: shortNum,
     autoCut: autoCut, cutDayOf: cutDayOf, payDate: payDate, bizDay: bizDay, cutDate: cutDate, cardCycle: cardCycle, nextCycles: nextCycles, cycleOfUse: cycleOfUse,
     shareIn: shareIn, cycleAmount: cycleAmount, cyclePaid: cyclePaid, cycleText: cycleText,
-    addMonths: addMonths, ymd: ymd, parseYmd: parseYmd, addDays: addDays, daysInMonth: daysInMonth
+    addMonths: addMonths, ymd: ymd, parseYmd: parseYmd, addDays: addDays, daysInMonth: daysInMonth,
+    ACC_TYPES: ACC_TYPES, TYPE_ORDER: TYPE_ORDER, guessAccType: guessAccType, groupOfType: groupOfType, typeRank: typeRank,
+    HOUSING_LOANS: HOUSING_LOANS, monthsLeft: monthsLeft, loanPlan: loanPlan, loanDue: loanDue
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AcctLib = api;
