@@ -408,3 +408,5 @@ textarea.inp { resize: vertical; }
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 body:not(.has-quick) .toast { bottom: calc(var(--nav-h) + 16px); }
+.cal-ics { display: flex; flex-wrap: wrap; gap: 0 1px; font-size: 13px; line-height: 1.25; margin-top: 2px; letter-spacing: -1px; }
+.cal-ics small { font-size: 9px; color: var(--sub); letter-spacing: 0; align-self: center; margin-left: 1px; }

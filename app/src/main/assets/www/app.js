@@ -247,20 +247,23 @@
   ];
   var TYPE_NAME = { expense: '지출', income: '수입', transfer: '이체' };
 
+  // 지출 분류: 너무 세세하지 않게 10개 (필요하면 분류 관리에서 소분류를 더할 수 있어요)
+  var SIMPLE_CATS = [['🍚', '식비'], ['☕', '카페'], ['🛒', '마트'], ['🏥', '의료'], ['🚌', '교통'],
+    ['🏠', '주거'], ['🛍️', '쇼핑'], ['💝', '경조사'], ['🎿', '여가'], ['📦', '기타']];
+  // 예전(1·2단계) 기본 분류 → 새 분류. 소분류 이름을 먼저 보고, 없으면 대분류 이름으로 옮겨요
+  var OLD_SUB_TO_SIMPLE = {
+    '식사': '식비', '배달': '식비', '카페·간식': '카페', '편의점': '마트', '마트': '마트', '생활용품': '쇼핑',
+    '대중교통': '교통', '택시': '교통', '주유': '교통', '주차·통행료': '교통',
+    '월세·관리비': '주거', '공과금': '주거', '통신비': '주거', '의류': '쇼핑', '온라인쇼핑': '쇼핑',
+    '병원': '의료', '약국': '의료', '보험': '의료', '도서': '기타', '강의': '기타',
+    '영화·공연': '여가', '여행': '여가', '취미': '여가', '구독서비스': '여가', '이자·수수료': '기타'
+  };
+  var OLD_TOP_TO_SIMPLE = {
+    '식비': '식비', '생활': '마트', '교통': '교통', '주거·통신': '주거', '쇼핑': '쇼핑', '의료·건강': '의료',
+    '교육': '기타', '문화·여가': '여가', '경조사·선물': '경조사', '금융': '기타', '기타': '기타'
+  };
   function defaultCategories() {
-    var E = [
-      ['🍚', '식비', ['식사', '카페·간식', '편의점', '배달']],
-      ['🛒', '생활', ['마트', '생활용품']],
-      ['🚌', '교통', ['대중교통', '택시', '주유', '주차·통행료']],
-      ['🏠', '주거·통신', ['월세·관리비', '공과금', '통신비']],
-      ['👕', '쇼핑', ['의류', '온라인쇼핑']],
-      ['🏥', '의료·건강', ['병원', '약국']],
-      ['📚', '교육', ['도서', '강의']],
-      ['🎬', '문화·여가', ['영화·공연', '여행', '취미', '구독서비스']],
-      ['💝', '경조사·선물', []],
-      ['💳', '금융', ['보험', '이자·수수료']],
-      ['📦', '기타', []]
-    ];
+    var E = SIMPLE_CATS.map(function (x) { return [x[0], x[1], []]; });
     var I = [
       ['💰', '급여', []], ['🎁', '상여', []], ['💵', '용돈', []],
       ['📈', '금융수입', ['이자', '배당']], ['🔁', '환급·캐시백', []], ['📦', '기타수입', []]
@@ -294,7 +297,7 @@
   }
   function migrate(d) {
     var base = defaultDB();
-    if (!d || typeof d !== 'object') return base;
+    if (!d || typeof d !== 'object') { base.settings.catSimple = true; return base; }
     d.settings = Object.assign({}, base.settings, d.settings || {});
     if (!d.settings.lastAcc || typeof d.settings.lastAcc !== 'object') d.settings.lastAcc = {};
     if (!Array.isArray(d.accounts)) d.accounts = base.accounts;
@@ -344,8 +347,8 @@
   function flushSave() { if (saveTimer) save(true); }
   function loadDB() {
     var s = nativeCall('loadData') || '';
-    if (!s) { DB = defaultDB(); save(true); return; }
-    try { DB = migrate(JSON.parse(s)); return; } catch (e) { /* 아래에서 처리 */ }
+    if (!s) { DB = defaultDB(); DB.settings.catSimple = true; save(true); return; }
+    try { DB = migrate(JSON.parse(s)); ensureSimpleCats(); return; } catch (e) { /* 아래에서 처리 */ }
     var b = nativeCall('loadBackupData') || '';
     try {
       DB = migrate(JSON.parse(b));
@@ -358,6 +361,53 @@
   }
 
   // ================= 분류 =================
+  /** 지출 분류를 식비·카페·마트·의료·교통·주거·쇼핑·경조사·여가·기타 로 정리해요. 옮긴 분류 개수를 돌려줘요 */
+  function simplifyCategories() {
+    var exp = DB.categories.filter(function (c) { return c.kind === 'expense'; });
+    var byId = {};
+    exp.forEach(function (c) { byId[c.id] = c; });
+    var target = {};
+    SIMPLE_CATS.forEach(function (x, i) {
+      var t = exp.filter(function (c) { return !c.parentId && c.name === x[1]; })[0];
+      if (!t) { t = { id: uid(), kind: 'expense', name: x[1], icon: x[0], parentId: null, order: i }; DB.categories.push(t); }
+      target[x[1]] = t;
+    });
+    var map = {};
+    exp.forEach(function (c) {
+      if (!c.parentId && target[c.name] === c) return;
+      var name = c.parentId ? OLD_SUB_TO_SIMPLE[c.name] : OLD_TOP_TO_SIMPLE[c.name];
+      if (!name && c.parentId) {
+        var parent = byId[c.parentId];
+        if (parent) name = OLD_TOP_TO_SIMPLE[parent.name] || (target[parent.name] ? parent.name : '');
+      }
+      if (name && target[name]) map[c.id] = target[name].id;
+    });
+    var moved = Object.keys(map).length;
+    DB.transactions.forEach(function (t) { if (map[t.categoryId]) t.categoryId = map[t.categoryId]; });
+    DB.fixed.forEach(function (f) { if (map[f.categoryId]) f.categoryId = map[f.categoryId]; });
+    Object.keys(DB.rules.merchants).forEach(function (k) { var r = DB.rules.merchants[k]; if (r && map[r.categoryId]) r.categoryId = map[r.categoryId]; });
+    Object.keys(DB.budgets.cats).forEach(function (id) {
+      if (!map[id]) return;
+      var ob = DB.budgets.cats[id], nb = DB.budgets.cats[map[id]] || (DB.budgets.cats[map[id]] = { base: 0, months: {} });
+      nb.months = nb.months || {};
+      nb.base = (Number(nb.base) || 0) + (Number(ob.base) || 0);
+      Object.keys(ob.months || {}).forEach(function (k) { nb.months[k] = (Number(nb.months[k]) || 0) + (Number(ob.months[k]) || 0); });
+      delete DB.budgets.cats[id];
+    });
+    DB.categories = DB.categories.filter(function (c) { return !map[c.id]; });
+    SIMPLE_CATS.forEach(function (x, i) { var t = target[x[1]]; t.icon = x[0]; t.order = i; t.parentId = null; });
+    DB.categories.forEach(function (c) { if (c.kind === 'expense' && !c.parentId && !SIMPLE_CATS.some(function (x) { return target[x[1]] === c; })) c.order = 100 + (c.order || 0); });
+    normalizeOrders(DB.categories.filter(function (c) { return c.kind === 'expense' && !c.parentId; }));
+    DB.settings.catSimple = true;
+    return moved;
+  }
+  /** 예전 데이터면 한 번만 새 분류로 정리해요 */
+  function ensureSimpleCats() {
+    if (!DB || DB.settings.catSimple) return;
+    var n = simplifyCategories();
+    save(true);
+    if (n) setTimeout(function () { toast('분류를 식비·카페·마트… 10가지로 간단하게 정리했어요'); }, 700);
+  }
   function byOrder(a, b) { return (a.order || 0) - (b.order || 0); }
   function catById(id) { if (!id) return null; for (var i = 0; i < DB.categories.length; i++) if (DB.categories[i].id === id) return DB.categories[i]; return null; }
   function topCats(kind) { return DB.categories.filter(function (c) { return c.kind === kind && !c.parentId; }).sort(byOrder); }
@@ -506,31 +556,18 @@
   }
 
   // ================= 자동 인식 =================
+  // 가맹점·내용 → 분류 (앞에 있는 규칙이 먼저예요)
   var DICT = [
-    [/GS25|지에스25|CU\b|씨유|세븐일레븐|이마트24|미니스톱|편의점/i, '식비/편의점'],
-    [/스타벅스|커피|카페|투썸|이디야|메가\s*MGC|메가커피|컴포즈|빽다방|폴바셋|할리스|파스쿠찌|베이커리|파리바게|뚜레쥬르|던킨|배스킨|설빙|공차|디저트/i, '식비/카페·간식'],
-    [/배달의민족|배민|요기요|쿠팡이츠|땡겨요/, '식비/배달'],
-    [/맥도날드|버거킹|롯데리아|KFC|맘스터치|식당|김밥|분식|치킨|피자|국밥|한식|중식|일식|고기|칼국수|냉면|돈까스|버거|샐러드|도시락|반점|횟집|족발|보쌈/i, '식비/식사'],
-    [/다이소|올리브영|생활용품/, '생활/생활용품'],
-    [/이마트|홈플러스|롯데마트|코스트코|트레이더스|하나로마트|마트|노브랜드|식자재/, '생활/마트'],
-    [/쿠팡|11번가|G마켓|지마켓|옥션|SSG|무신사|에이블리|지그재그|스마트스토어|컬리|알리익스프레스|테무/i, '쇼핑/온라인쇼핑'],
-    [/유니클로|자라|ZARA|탑텐|스파오|의류|아울렛/i, '쇼핑/의류'],
-    [/택시|카카오\s*T|카카오모빌리티|우티|타다/i, '교통/택시'],
-    [/버스|지하철|티머니|캐시비|코레일|KTX|SRT|철도|교통카드/i, '교통/대중교통'],
-    [/주유|SK에너지|GS칼텍스|S-?OIL|에쓰오일|오일뱅크|알뜰주유|충전소/i, '교통/주유'],
-    [/주차|하이패스|통행료|도로공사/, '교통/주차·통행료'],
-    [/SKT|SK텔레콤|KT\b|케이티|LG\s*U|유플러스|알뜰폰|통신요금/i, '주거·통신/통신비'],
-    [/관리비|월세/, '주거·통신/월세·관리비'],
-    [/한국전력|한전|도시가스|수도요금|전기요금/, '주거·통신/공과금'],
-    [/약국/, '의료·건강/약국'],
-    [/병원|의원|치과|한의원|내과|외과|소아과|안과|피부과|이비인후과|검진/, '의료·건강/병원'],
-    [/교보문고|영풍문고|알라딘|예스24|YES24|서점|밀리의서재|리디/i, '교육/도서'],
-    [/학원|클래스101|인프런|강의/, '교육/강의'],
-    [/CGV|메가박스|롯데시네마|영화|인터파크|티켓|공연/i, '문화·여가/영화·공연'],
-    [/넷플릭스|NETFLIX|유튜브|YOUTUBE|티빙|웨이브|왓챠|디즈니|멜론|지니뮤직|스포티파이|APPLE\.COM|구글플레이|GOOGLE|쿠팡와우|네이버플러스/i, '문화·여가/구독서비스'],
-    [/호텔|숙박|야놀자|여기어때|에어비앤비|항공|대한항공|아시아나|제주항공|진에어|티웨이|리조트|콘도/i, '문화·여가/여행'],
-    [/보험|생명|화재|손해/, '금융/보험'],
-    [/수수료/, '금융/이자·수수료']
+    [/CGV|메가박스|롯데시네마|씨네|영화|공연|뮤지컬|인터파크|티켓링크|예스24\s*티켓|티켓/i, '여가'],
+    [/GS25|지에스25|CU\b|씨유|세븐일레븐|7-?ELEVEN|이마트24|미니스톱|편의점|이마트|홈플러스|롯데마트|코스트코|트레이더스|하나로마트|농협\s*하나로|노브랜드|식자재|마트|컬리|오아시스|슈퍼/i, '마트'],
+    [/스타벅스|STARBUCKS|커피|카페|투썸|이디야|메가\s*MGC|메가커피|컴포즈|빽다방|폴바셋|할리스|파스쿠찌|탐앤탐스|더벤티|블루보틀|베이커리|파리바게|뚜레쥬르|던킨|배스킨|설빙|공차|디저트|빵/i, '카페'],
+    [/배달의민족|배민|요기요|쿠팡이츠|땡겨요|맥도날드|버거킹|롯데리아|KFC|맘스터치|노브랜드버거|서브웨이|식당|음식점|김밥|분식|치킨|피자|국밥|한식|중식|일식|양식|고기|갈비|삼겹|칼국수|냉면|돈까스|돈가스|버거|샐러드|도시락|반점|횟집|족발|보쌈|술집|포차|주점/i, '식비'],
+    [/병원|의원|치과|한의원|내과|외과|소아과|안과|피부과|이비인후과|정형|산부인과|검진|약국|보험|생명|화재|손해|메디|클리닉/, '의료'],
+    [/주유|SK에너지|GS칼텍스|S-?OIL|에쓰오일|오일뱅크|알뜰주유|셀프주유|충전소|엔진오일|카센터|정비|스피드메이트|타이어|세차|오토|택시|카카오\s*T|카카오모빌리티|우티|타다|버스|지하철|티머니|캐시비|코레일|KTX|SRT|철도|교통카드|주차|하이패스|통행료|도로공사|쏘카|그린카/i, '교통'],
+    [/관리비|월세|전세|대출\s*이자|주택|아파트|한국전력|한전|도시가스|가스|수도|전기요금|인터넷|SKT|SK텔레콤|SK브로드밴드|KT\b|케이티|LG\s*U|유플러스|LG헬로|알뜰폰|통신요금|휴대폰/i, '주거'],
+    [/축의금|부의금|조의금|경조|화환|꽃집|플라워/, '경조사'],
+    [/넷플릭스|NETFLIX|유튜브|YOUTUBE|티빙|웨이브|왓챠|디즈니|멜론|지니뮤직|스포티파이|쿠팡와우|네이버플러스|호텔|숙박|모텔|펜션|야놀자|여기어때|에어비앤비|항공|대한항공|아시아나|제주항공|진에어|티웨이|에어부산|리조트|콘도|스키|리프트|시즌권|렌탈샵|다이빙|스쿠버|수영장|배드민턴|골프|스크린골프|테니스|볼링|당구|헬스|피트니스|필라테스|요가|클라이밍|캠핑|노래방|코인노래|PC방|피씨방|방탈출|놀이공원|에버랜드|롯데월드|워터파크|체육관|스포츠/i, '여가'],
+    [/쿠팡|11번가|G마켓|지마켓|옥션|SSG|신세계|롯데온|무신사|에이블리|지그재그|29CM|W컨셉|스마트스토어|네이버페이|알리익스프레스|테무|유니클로|자라|ZARA|탑텐|스파오|H&M|의류|아울렛|백화점|다이소|올리브영|아트박스|교보문고|영풍문고|알라딘|예스24|YES24|서점|APPLE\.COM|구글플레이|GOOGLE/i, '쇼핑']
   ];
   var DICT_IN = [
     [/급여|월급|임금|상여|보너스/, '급여'],
@@ -1023,11 +1060,19 @@
     }
     return out;
   }
+  /** 그날 쓴 분류 이모티콘 (금액이 큰 순서로 4개까지) */
+  function calIcons(sm) {
+    if (!sm || !sm.icons) return '';
+    var list = Object.keys(sm.icons).sort(function (a, b) { return sm.icons[b] - sm.icons[a]; });
+    if (!list.length) return '';
+    return '<span class="cal-ics">' + list.slice(0, 4).join('') + (list.length > 4 ? '<small>+' + (list.length - 4) + '</small>' : '') + '</span>';
+  }
   function calendarHtml(P, txs) {
     var t0 = today(), byDay = {};
     txs.forEach(function (t) {
-      var d = byDay[t.date] || (byDay[t.date] = { inc: 0, exp: 0 });
+      var d = byDay[t.date] || (byDay[t.date] = { inc: 0, exp: 0, icons: {} });
       if (t.type === 'income') d.inc += t.amount; else if (t.type === 'expense') d.exp += t.amount;
+      if (t.type !== 'transfer') { var ic = catIcon(t.categoryId); d.icons[ic] = (d.icons[ic] || 0) + Math.abs(t.amount); }
     });
     var fixedOn = fixedDueMap(P.start, P.end);
     var ps = parseYmd(P.start), pe = parseYmd(P.end);
@@ -1037,7 +1082,7 @@
       var k = ymd(d), inP = k >= P.start && k <= P.end, sm = inP ? byDay[k] : null;
       var label = (k === P.start || d.getDate() === 1) ? (d.getMonth() + 1) + '.' + d.getDate() : String(d.getDate());
       h += '<button class="cal-d' + (inP ? '' : ' out') + (k === t0 ? ' today' : '') + '" data-act="calDay" data-d="' + k + '"' + (inP ? '' : ' disabled') + '>' +
-        '<span class="cal-n wd' + d.getDay() + '">' + label + '</span>' + (inP && fixedOn[k] ? '<span class="cal-f">📌</span>' : '') +
+        '<span class="cal-n wd' + d.getDay() + '">' + label + '</span>' + (inP && fixedOn[k] ? '<span class="cal-f">📌</span>' : '') + calIcons(sm) +
         '<span class="cal-amts">' + (sm && sm.inc ? '<span class="cal-i">' + calWon(sm.inc) + '</span>' : '') + (sm && sm.exp ? '<span class="cal-e">' + calWon(sm.exp) + '</span>' : '') + '</span></button>';
     }
     return h + '</div></div><p class="hint center-t">날짜를 누르면 그날 내역을 보고 바로 추가할 수 있어요 · 📌 고정 지출 예정</p>';
@@ -1189,16 +1234,23 @@
   }
 
   // ---------- 아래 빠른 입력: "커피 4,000원" ----------
+  /** "6만5천원", "1억 2천만", "3만 5000", "4.5만", "12,000원" → 숫자 */
+  var KAMT_RE = /((?:\d[\d,]*(?:\.\d+)?\s*(?:억|천만|백만|만|천|백)\s*)+(?:\d[\d,]*)?|\d[\d,]*(?:\.\d+)?)\s*원?/g;
+  function koreanAmount(str) {
+    var units = { '억': 100000000, '천만': 10000000, '백만': 1000000, '만': 10000, '천': 1000, '백': 100 };
+    var total = 0, m, re = /(\d[\d,]*(?:\.\d+)?)\s*(억|천만|백만|만|천|백)?/g;
+    while ((m = re.exec(str))) total += parseFloat(m[1].replace(/,/g, '')) * (units[m[2]] || 1);
+    return Math.round(total);
+  }
   function parseQuick(text) {
-    var s = String(text || '').trim(), amount = 0, memo = s;
-    var re = /(\d[\d,]*(?:\.\d+)?)\s*(억|만|천)?\s*(\d[\d,]*)?\s*원?/g, m, last = null;
-    while ((m = re.exec(s))) last = m;
+    var s = String(text || '').trim(), amount = 0, memo = s, m, last = null;
+    KAMT_RE.lastIndex = 0;
+    while ((m = KAMT_RE.exec(s))) last = m;
     if (last) {
-      var unit = { '억': 100000000, '만': 10000, '천': 1000 }[last[2]] || 1;
-      amount = parseFloat(last[1].replace(/,/g, '')) * unit + (last[3] && unit > 1 ? parseFloat(last[3].replace(/,/g, '')) : 0);
+      amount = koreanAmount(last[1]);
       memo = (s.slice(0, last.index) + ' ' + s.slice(last.index + last[0].length)).replace(/\s+/g, ' ').trim();
     }
-    return { amount: Math.round(amount), memo: memo };
+    return { amount: amount, memo: memo };
   }
   function quickAdd() {
     var inp = $('#qInput'), text = inp ? inp.value.trim() : '';
@@ -1522,7 +1574,7 @@
       promptBox('모든 데이터 지우기', '', { hint: '내역·자산·분류·예산이 모두 지워지고 되돌릴 수 없어요. 계속하려면 “지우기”라고 써 주세요.', ok: '지우기' }).then(function (v) {
         if (v == null) return;
         if (v.trim() !== '지우기') { toast('“지우기”라고 써야 지워져요'); return; }
-        DB = defaultDB(); dataBroken = false; save(true); pendingItems = []; localPending = []; loadPending(); setTab('ledger'); toast('모두 지웠어요');
+        DB = defaultDB(); DB.settings.catSimple = true; dataBroken = false; save(true); pendingItems = []; localPending = []; loadPending(); setTab('ledger'); toast('모두 지웠어요');
       });
     }
   };
@@ -1558,7 +1610,7 @@
       if (!validBackup(obj)) { toast('가계부 백업 파일이 아니에요'); return; }
       confirmBox('백업 파일로 복원할까요?\n내역 ' + obj.transactions.length + '건, 자산 ' + obj.accounts.length + '개\n\n지금 휴대폰에 있는 데이터는 이 백업으로 바뀌어요.', '복원하기', true).then(function (ok) {
         if (!ok) return;
-        DB = migrate(obj); dataBroken = false; save(true); pendingItems = []; loadPending(); render(); toast('복원했어요');
+        DB = migrate(obj); dataBroken = false; ensureSimpleCats(); save(true); pendingItems = []; loadPending(); render(); toast('복원했어요');
       });
     });
     nativeCall('openFile');
@@ -2209,7 +2261,7 @@
   }
 
   // ================= 분류 관리 =================
-  var EMOJIS = ['🍚', '☕', '🛒', '🚌', '🚗', '🏠', '📱', '👕', '🏥', '💊', '📚', '🎬', '✈️', '🎮', '💝', '💳', '🐶', '👶', '💄', '🏋️', '🎁', '💰', '💵', '📈', '🔁', '📦', '📁', '⭐'];
+  var EMOJIS = ['🍚', '☕', '🛒', '🏥', '🚌', '🏠', '🛍️', '💝', '🎿', '📦', '🚗', '📱', '👕', '💊', '📚', '🎬', '✈️', '🤿', '🏸', '⛳', '🎮', '💳', '🐶', '👶', '💄', '🏋️', '🎁', '💰', '💵', '📈', '🔁', '📁', '⭐'];
   function openCategoryManager(kind) {
     openSheet({
       title: (kind === 'income' ? '수입' : '지출') + ' 분류 관리', full: true,
@@ -2217,12 +2269,14 @@
         function draw() {
           var h = '<p class="hint">분류를 누르면 이름 바꾸기, 소분류 추가, 대분류↔소분류 옮기기, 순서 바꾸기, 삭제를 할 수 있어요.</p><div class="card">';
           topCats(kind).forEach(function (c) {
-            h += '<button class="cat-row" data-act="cat" data-id="' + c.id + '"><span>' + (c.icon || '📁') + ' <b>' + esc(c.name) + '</b></span><span class="muted">' + subCats(c.id).length + '개 ›</span></button>';
+            h += '<button class="cat-row" data-act="cat" data-id="' + c.id + '"><span>' + (c.icon || '📁') + ' <b>' + esc(c.name) + '</b></span><span class="muted">' + (subCats(c.id).length ? '소분류 ' + subCats(c.id).length + '개 ' : '') + '›</span></button>';
             subCats(c.id).forEach(function (s) {
               h += '<button class="cat-row sub" data-act="cat" data-id="' + s.id + '"><span>└ ' + esc(s.name) + '</span><span class="muted">›</span></button>';
             });
           });
           h += '</div><div class="btn-row"><button class="btn" data-act="addTop">＋ 대분류 추가</button></div>';
+          if (kind === 'expense') h += '<button class="btn wide" data-act="simplify">🧹 기본 10가지로 정리하기 (식비·카페·마트·의료·교통·주거·쇼핑·경조사·여가·기타)</button>' +
+            '<p class="hint">예전 기본 분류와 그 소분류를 위 10가지로 옮겨요. 직접 만든 분류는 그대로 둬요.</p>';
           api.body.innerHTML = h;
         }
         function usage(ids) { return DB.transactions.filter(function (t) { return ids.indexOf(t.categoryId) >= 0; }).length; }
@@ -2287,6 +2341,13 @@
           });
         }
         delegate(api.body, {
+          simplify: function () {
+            confirmBox('지출 분류를 10가지로 정리할까요?\n예전 분류를 쓴 내역·예산·배운 규칙도 새 분류로 옮겨져요.', '정리하기').then(function (ok) {
+              if (!ok) return;
+              var n = simplifyCategories();
+              save(); draw(); refreshSuggestions(); toast(n ? '분류 ' + n + '개를 옮겼어요' : '이미 정리되어 있어요');
+            });
+          },
           cat: function (t) { var c = catById(t.getAttribute('data-id')); if (c) act(c); },
           addTop: function () {
             promptBox('대분류 추가', '', { placeholder: '대분류 이름' }).then(function (n) {
@@ -3244,17 +3305,16 @@
     openOcrReview(r, kind);
   }
   var CAT_SYN = {
-    '식비': ['식사', '외식', '밥', '음식', '식료품', '장보기', '점심', '저녁', '배달', '식재료'],
-    '생활': ['생활용품', '마트', '생필품', '생활비'],
-    '교통': ['교통비', '대중교통', '차량', '주유', '택시', '자동차', '차량유지'],
-    '주거·통신': ['주거', '통신', '통신비', '관리비', '월세', '공과금', '휴대폰', '핸드폰', '인터넷', '전기', '가스', '수도'],
-    '쇼핑': ['의류', '패션', '온라인쇼핑', '옷', '미용'],
-    '의료·건강': ['의료', '병원', '건강', '약', '약국', '운동', '헬스'],
-    '교육': ['학원', '도서', '책', '강의', '교육비', '자기계발'],
-    '문화·여가': ['문화', '여가', '취미', '여행', '영화', '구독', '문화생활', 'OTT', '놀이', '여가생활'],
-    '경조사·선물': ['경조사', '선물', '경조', '축의금', '부조', '기념일'],
-    '금융': ['보험', '이자', '수수료', '세금', '보험료'],
-    '기타': ['미분류', '기타지출']
+    '식비': ['식사', '외식', '밥', '음식', '음식점', '식당', '점심', '저녁', '배달', '식료품'],
+    '카페': ['커피', '간식', '디저트', '카페·간식', '음료'],
+    '마트': ['편의점', '장보기', '생활', '생활비', '생필품', '식재료', '마트·편의점'],
+    '의료': ['병원', '약국', '약', '건강', '보험', '보험료', '의료비', '병원비', '의료·건강'],
+    '교통': ['교통비', '대중교통', '차량', '주유', '기름', '유류비', '택시', '자동차', '차량유지', '엔진오일'],
+    '주거': ['주거비', '주거·통신', '통신', '통신비', '관리비', '월세', '전세', '대출이자', '공과금', '휴대폰', '핸드폰', '인터넷', '전기', '가스', '수도'],
+    '쇼핑': ['의류', '패션', '온라인쇼핑', '옷', '미용', '생활용품', '물품'],
+    '경조사': ['선물', '경조', '경조사비', '축의금', '부조', '기념일', '경조사·선물'],
+    '여가': ['문화', '취미', '여행', '영화', '구독', '문화생활', '문화·여가', 'OTT', '놀이', '여가생활', '운동', '헬스', '스키', '골프', '레저'],
+    '기타': ['미분류', '기타지출', '교육', '금융']
   };
   function matchExpenseCat(label) {
     var k = normKey(label);
@@ -3553,5 +3613,5 @@
   try { init(); } catch (e) {
     document.body.innerHTML = '<div style="padding:20px;font-size:15px">앱을 여는 중 오류가 났어요.<br><pre style="white-space:pre-wrap">' + esc(e && e.stack || e) + '</pre></div>';
   }
-  window.__app = { get DB() { return DB; }, loadPending: loadPending, render: render };
+  window.__app = { get DB() { return DB; }, loadPending: loadPending, render: render, dictCategory: dictCategory, catLabel: catLabel, parseQuick: parseQuick };
 })();
