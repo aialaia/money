@@ -550,3 +550,15 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .org-pk.sv { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-left: 0; }
 .org-pk.sv .org-type { padding-left: 0; }
 .pd-link { display: block; font-size: 13px; margin: 8px 0 4px; padding: 0; }
+/* 주식 사고팔기 · 월 몰아보기 */
+.trade-btns { margin-bottom: 4px; }
+.trade-prev { padding: 8px 12px; margin: 6px 0 4px; }
+.trade-prev .kv, .card .kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 14px; }
+.trade-prev .kv span { color: var(--sub); }
+.cx-hidden { display: block; font-size: 12.5px; margin: 8px auto 0; }
+.month-tabs { margin: 10px 0; }
+.mcat { padding: 6px 12px; }
+.pc-twin { font-size: 12.5px; background: var(--primary-soft); border-radius: 10px; padding: 7px 10px; margin: 6px 0; }
+.pc-twin .link { font-size: 12.5px; padding: 0 0 0 4px; }
+.acc.linked-card .acc-name { font-size: 14.5px; }
+.linked-cards { color: var(--primary-ink) !important; }
