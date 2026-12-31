@@ -1617,9 +1617,42 @@
           '<span class="m-c inc">' + won(r.inc) + '</span><span class="m-c exp">' + won(r.exp) + '<i class="m-bar" style="width:' + Math.round(r.exp / maxExp * 100) + '%"></i></span><span class="m-c"><b>' + won(r.inc - r.exp) + '</b></span></button>';
       }).join('') + '</div><p class="hint center-t">달을 누르면 그 달 수입·지출·이체를 모아 보여 줘요</p>';
   }
+  /** 내역의 큰 분류 (없으면 '_none') */
+  function catKeyOf(t) { var top = catTop(t.categoryId); return top ? top.id : '_none'; }
+  /** 통계: 분류 하나의 내역 (기간 P) */
+  function openCatSheet(catId, kind, P) {
+    var c = catById(catId), name = c ? c.name : '미분류', icon = c ? (c.icon || '📁') : '❔';
+    openSheet({
+      title: icon + ' ' + name, full: true,
+      render: function (api) {
+        function draw() {
+          var list = txInRange(P.start, P.end).filter(function (t) { return t.type === kind && catKeyOf(t) === catId; }).sort(txSort);
+          var tot = 0, subs = {};
+          list.forEach(function (t) { tot += t.amount; var sc = catById(t.categoryId), k = sc && sc.parentId ? sc.id : '_self'; subs[k] = (subs[k] || 0) + t.amount; });
+          var sk = Object.keys(subs).sort(function (a, b) { return subs[b] - subs[a]; });
+          var h = '<p class="hint">' + esc(P.label || '') + ' · ' + md(P.start) + ' ~ ' + md(P.end) + '</p>' +
+            '<div class="card"><div class="stat-total"><span>' + (kind === 'expense' ? '지출' : '수입') + ' ' + list.length + '건</span><b class="' + (kind === 'expense' ? 'exp' : 'inc') + '">' + won(tot) + '원</b></div>' +
+            (sk.length > 1 || (sk.length === 1 && sk[0] !== '_self') ? sk.map(function (k) { var x = catById(k); return '<div class="crow"><span>' + esc(k === '_self' ? name + ' (소분류 없음)' : (x ? x.name : '?')) + '</span><b>' + won(subs[k]) + '</b></div>'; }).join('') : '') + '</div>';
+          var lastD = '';
+          h += list.length ? '<div class="card list">' + list.map(function (t) {
+            var head = t.date !== lastD ? '<div class="sdate">' + dayTitle(t.date) + '</div>' : '';
+            lastD = t.date;
+            return head + txRowHtml(t);
+          }).join('') + '</div>' : '<div class="empty small">이 기간에 내역이 없어요</div>';
+          api.body.innerHTML = h;
+        }
+        delegate(api.body, {
+          editTx: function (t) { var tx = DB.transactions.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0]; if (tx) openTxForm(tx); }
+        });
+        api.redraw = draw;
+        api.opts.onClose = function () { render(); };
+        draw();
+      }
+    });
+  }
   /** 한 달 몰아보기: 수입 / 지출 / 이체 / 주식 */
   function openMonthSheet(Y, m) {
-    var P = getPeriod(Y, m), tab = 'expense';
+    var P = getPeriod(Y, m), tab = 'expense', catSel = '';
     openSheet({
       title: Y + '년 ' + m + '월', full: true,
       render: function (api) {
@@ -1634,14 +1667,21 @@
           h += '<div class="seg small month-tabs">' + tabs.map(function (x) { return '<button data-act="tab" data-v="' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + ' ' + by[x[0]].length + '</button>'; }).join('') + '</div>';
           var list = by[tab] || [];
           if (tab === 'expense' || tab === 'income') {
-            // 분류별 합계
-            var cs = {}, tot = 0;
-            list.forEach(function (t) { var top = catTop(t.categoryId), k = top ? top.id : '_none'; cs[k] = (cs[k] || 0) + t.amount; tot += t.amount; });
+            // 분류별 합계 (누르면 그 분류 내역만)
+            var cs = {}, cn = {}, tot = 0;
+            list.forEach(function (t) { var k = catKeyOf(t); cs[k] = (cs[k] || 0) + t.amount; cn[k] = (cn[k] || 0) + 1; tot += t.amount; });
             var keys = Object.keys(cs).sort(function (a, b) { return cs[b] - cs[a]; });
+            if (catSel && !cs[catSel]) catSel = '';
             if (keys.length) h += '<div class="card mcat">' + keys.map(function (k) {
               var c = catById(k), pct = tot ? Math.round(cs[k] / tot * 100) : 0;
-              return '<div class="crow"><span>' + (c ? esc((c.icon ? c.icon + ' ' : '') + c.name) : '미분류') + ' <small class="muted">' + pct + '%</small></span><b class="' + (tab === 'income' ? 'inc' : 'exp') + '">' + won(cs[k]) + '</b></div>';
+              return '<button class="crow mcat-row' + (catSel === k ? ' on' : '') + '" data-act="cat" data-id="' + k + '"><span>' + (c ? esc((c.icon ? c.icon + ' ' : '') + c.name) : '❔ 미분류') +
+                ' <small class="muted">' + pct + '% · ' + cn[k] + '건</small></span><b class="' + (tab === 'income' ? 'inc' : 'exp') + '">' + won(cs[k]) + ' <small class="muted">' + (catSel === k ? '✓' : '›') + '</small></b></button>';
             }).join('') + '</div>';
+            if (catSel) {
+              var sc = catById(catSel);
+              list = list.filter(function (t) { return catKeyOf(t) === catSel; });
+              h += '<div class="cat-filter"><span>' + (sc ? esc((sc.icon ? sc.icon + ' ' : '') + sc.name) : '❔ 미분류') + ' 내역만 보는 중 · ' + list.length + '건</span><button class="link" data-act="cat" data-id="">전체 보기 ✕</button></div>';
+            } else if (keys.length > 1) h += '<p class="hint">분류를 누르면 그 분류 내역만 모아 보여요</p>';
           } else if (tab === 'transfer' && list.length) h += '<p class="hint">이체 합계 ' + won(trSum) + '원 · 내 계좌끼리 옮긴 돈이라 수입·지출에는 안 들어가요</p>';
           // 날짜별 내역
           var lastD = '';
@@ -1654,7 +1694,14 @@
           api.body.innerHTML = h;
         }
         delegate(api.body, {
-          tab: function (t) { tab = t.getAttribute('data-v'); draw(); },
+          tab: function (t) { tab = t.getAttribute('data-v'); catSel = ''; draw(); },
+          cat: function (t) {
+            var k = t.getAttribute('data-id');
+            catSel = catSel === k ? '' : k;
+            draw();
+            var fl = $('.cat-filter', api.body) || $('.mcat', api.body);
+            if (catSel && fl && fl.scrollIntoView) fl.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          },
           editTx: function (t) { var tx = DB.transactions.filter(function (x) { return x.id === t.getAttribute('data-id'); })[0]; if (tx) openTxForm(tx); },
           cal: function () {
             api.close();
@@ -2034,17 +2081,10 @@
       var top = catById(r.id);
       var name = top ? top.name : '미분류', icon = top ? (top.icon || '📁') : '❔';
       var pct = total ? Math.round(r.sum / total * 100) : 0;
-      var open = !!statsOpen[r.id];
-      h += '<button class="srow" data-act="toggleCat" data-id="' + r.id + '"><span class="s-ic">' + icon + '</span><span class="s-main"><span class="s-name">' + esc(name) +
-        ' <small>' + pct + '%</small></span><span class="bar"><i style="width:' + Math.max(2, Math.round(Math.abs(r.sum) / max * 100)) + '%"></i></span></span><span class="s-amt">' + won(r.sum) + '</span></button>';
-      if (open && r.id !== '_none') {
-        var subs = Object.keys(r.subs).map(function (k) { return { id: k, sum: r.subs[k] }; }).sort(function (a, b) { return b.sum - a.sum; });
-        h += '<div class="subrows">' + subs.map(function (s) {
-          var c = catById(s.id);
-          return '<div class="subrow"><span>' + esc(s.id === '_self' ? name + ' (소분류 없음)' : (c ? c.name : '?')) + '</span><span>' + won(s.sum) + '</span></div>';
-        }).join('') + '</div>';
-      }
+      h += '<button class="srow" data-act="catSheet" data-id="' + r.id + '"><span class="s-ic">' + icon + '</span><span class="s-main"><span class="s-name">' + esc(name) +
+        ' <small>' + pct + '%</small></span><span class="bar"><i style="width:' + Math.max(2, Math.round(Math.abs(r.sum) / max * 100)) + '%"></i></span></span><span class="s-amt">' + won(r.sum) + ' <small class="muted">›</small></span></button>';
     });
+    if (rows.length) h += '<p class="hint center-t">분류를 누르면 그 분류 내역을 모아 보여 줘요</p>';
     h += '</div>';
 
     h += '<button class="card link-card" data-act="goClose"><span>💰 예산·📌 고정 지출은 <b>가계부 → 결산</b>에서 볼 수 있어요</span><span>›</span></button>';
@@ -2213,6 +2253,7 @@
     toggleHidden: function () { showHidden = !showHidden; render(); },
     statsKind: function (t) { statsKind = t.getAttribute('data-v'); render(); },
     toggleCat: function (t) { var id = t.getAttribute('data-id'); statsOpen[id] = !statsOpen[id]; render(); },
+    catSheet: function (t) { openCatSheet(t.getAttribute('data-id'), statsKind, viewPeriod()); },
     budgetEdit: function () { openBudgetForm(); },
     livingEdit: function () { openLivingForm(); },
     payDayEdit: function () { openPayDayForm(); },

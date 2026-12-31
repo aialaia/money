@@ -562,3 +562,8 @@ body.has-fab .toast { bottom: calc(var(--nav-h) + 96px); }
 .pc-twin .link { font-size: 12.5px; padding: 0 0 0 4px; }
 .acc.linked-card .acc-name { font-size: 14.5px; }
 .linked-cards { color: var(--primary-ink) !important; }
+.mcat-row { width: 100%; text-align: left; border-radius: 8px; }
+.mcat-row.on { background: var(--primary-soft); }
+.mcat-row b small { font-weight: 400; margin-left: 2px; }
+.cat-filter { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; background: var(--primary-soft); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.cat-filter .link { font-size: 12.5px; padding: 0; flex: none; }
